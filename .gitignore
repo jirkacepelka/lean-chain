@@ -1,0 +1,6 @@
+/.lake
+/vendor
+ledger.state
+*.bin
+*.exe
+start-wallets.bat

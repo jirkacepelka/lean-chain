@@ -1,0 +1,312 @@
+/-
+  Types.lean
+  100% Natively Private ("Black-Box") Blockchain Core Types for LeanChain ($LEAN).
+  Powered by audited libsodium cryptography (Ed25519, BLAKE2b-256, X25519 Sealed-Box).
+
+  Design:
+    - ZERO public user accounts and ZERO "deposit into pool" bridge.
+    - Every user balance and transfer from Genesis onward is natively an encrypted
+      private note (`EncryptedNote`) committed on-chain via BLAKE2b-256 and spent via
+      unique `Nullifier`s.
+    - Voluntary Disclosure: nothing is visible unless a user consciously attaches an
+      optional `PublicDisclosure` or shares their read-only `ViewingKeypair`.
+    - Consensus: Epoch Leader (`SoftConfirmed`) + BFT Checkpoint Finality (>2/3 Ed25519)
+      + Timeout Skip (Zero Slashing) + Cryptographic Fraud-Proof Slashing.
+-/
+import Crypto
+
+namespace LeanChain
+
+/-- `DecidableEq` for `ByteArray` via its underlying `Array UInt8`. -/
+instance : DecidableEq ByteArray := fun a b =>
+  match decEq a.data b.data with
+  | isTrue h => isTrue (by cases a; cases b; simp only [ByteArray.mk.injEq]; exact h)
+  | isFalse h => isFalse (by intro heq; apply h; cases heq; rfl)
+
+/-- Fast O(1) hash for 32-byte cryptographic keys/digests (first 8 bytes LE). -/
+instance : Hashable ByteArray where
+  hash ba := Crypto.readUInt64LE ba 0
+
+/-- 32-byte Ed25519 public key (used for validator identities and ephemeral spend keys). -/
+structure PublicKey where
+  bytes : ByteArray
+  deriving DecidableEq, Inhabited
+
+instance : Hashable PublicKey where
+  hash k := hash k.bytes
+
+instance : Repr PublicKey where
+  reprPrec k _ := f!"PubKey({Crypto.bytesToHex k.bytes 8}...)"
+
+/-- 32-byte BLAKE2b-256 cryptographic digest (block hashes, state roots, commitments, nullifiers). -/
+structure Hash where
+  bytes : ByteArray
+  deriving DecidableEq, Inhabited
+
+instance : Hashable Hash where
+  hash h := hash h.bytes
+
+instance : Repr Hash where
+  reprPrec h _ := f!"Hash({Crypto.bytesToHex h.bytes 8}...)"
+
+def zeroHash : Hash := ⟨ByteArray.mk (Array.replicate 32 0)⟩
+
+/-- 64-byte Ed25519 detached signature. -/
+structure Signature where
+  bytes : ByteArray
+  deriving DecidableEq, Inhabited
+
+instance : Repr Signature where
+  reprPrec s _ := f!"Sig({Crypto.bytesToHex s.bytes 8}...)"
+
+def zeroSig : Signature := ⟨ByteArray.mk (Array.replicate 64 0)⟩
+
+def formatHash (h : Hash) : String :=
+  Crypto.bytesToHex h.bytes 16
+
+def formatPubKey (k : PublicKey) : String :=
+  Crypto.bytesToHex k.bytes 8
+
+/-- Extensible native asset identifier (currently `$LEAN`, ready for multi-asset private notes). -/
+inductive AssetId where
+  | LEAN
+  deriving Hashable, DecidableEq, Repr, Inhabited
+
+/--
+  Native encrypted private note stored on-chain.
+  Nobody on-chain can see the owner or amount; only the recipient (or anyone they
+  voluntarily share their `ViewingKeypair` with) can decrypt `ciphertext`.
+-/
+structure EncryptedNote where
+  commitment : Hash
+  ciphertext : ByteArray -- X25519 + XSalsa20-Poly1305 sealed box
+  deriving DecidableEq
+
+instance : Repr EncryptedNote where
+  reprPrec n _ := f!"EncryptedNote(commit={Crypto.bytesToHex n.commitment.bytes 6}..., bytes={n.ciphertext.size})"
+
+/--
+  Optional voluntary public disclosure ("public as an option").
+  Absent (`none`) by default so every transaction is a black box unless the user
+  consciously decides to disclose details.
+-/
+structure PublicDisclosure where
+  label           : String
+  disclosedAmount : UInt64
+  memo            : String
+  deriving DecidableEq, Repr
+
+/--
+  The single native transaction type of LeanChain: 100% private by default.
+    - Spends existing private notes via unique `nullifiers` (prevents double-spends
+      without revealing which notes were spent).
+    - Produces new encrypted `outputNotes` (recipient note, sender change note,
+      and encrypted fee note for the block proposer).
+    - `disclosure` is `none` by default (pure black box); set `some ...` only if the
+      user consciously opts into public visibility.
+-/
+structure PrivateTransferData where
+  nullifiers  : Array Hash
+  outputNotes : Array EncryptedNote
+  fee         : UInt64
+  proof       : ByteArray                -- ZK-SNARK proof hook (Groth16 / Halo2)
+  authPubKey  : PublicKey                -- Ephemeral Ed25519 spend-authorization key
+  signature   : Signature                -- Ed25519 signature over the transaction
+  disclosure  : Option PublicDisclosure := none
+  deriving DecidableEq
+
+instance : Repr PrivateTransferData where
+  reprPrec d _ :=
+    f!"PrivateTransfer(nullifiers={d.nullifiers.size}, outputs={d.outputNotes.size}, fee={d.fee}, disclosed={d.disclosure.isSome})"
+
+/-- Extensible transaction enum (natively private). -/
+inductive Transaction where
+  | privateTransfer (tx : PrivateTransferData)
+  deriving DecidableEq, Repr
+
+/-- Deterministic transaction execution errors. -/
+inductive TxError where
+  | invalidSignature
+  | feeTooLow (minFee : UInt64) (got : UInt64)
+  | insufficientPrivateSupply (available : UInt64) (required : Nat)
+  | duplicateNullifier
+  | emptyNullifiers
+  | emptyOutputs
+  deriving DecidableEq, Repr
+
+/-- Anti-DoS and consensus security parameters. -/
+structure ChainConfig where
+  maxTxsPerBlock    : Nat    := 1000
+  minFee            : UInt64 := 1
+  epochBlocks       : UInt64 := 10
+  minValidatorStake : UInt64 := 10_000
+  slashPenalty      : UInt64 := 5_000
+  deriving DecidableEq, Repr
+
+/-- Validator consensus identity and bonded stake (only validator bonds are public for slashing). -/
+structure ValidatorInfo where
+  pubKey : PublicKey
+  stake  : UInt64
+  active : Bool := true
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Validator set with a treasury bond balance that receives slashed stake (conserving supply). -/
+structure ValidatorSet where
+  validators    : Array ValidatorInfo
+  treasuryStake : UInt64 := 0
+  deriving DecidableEq, Repr
+
+/-- Block header committing to the black-box private ledger roots and signed with Ed25519. -/
+structure BlockHeader where
+  height         : UInt64
+  round          : UInt64
+  parentHash     : Hash
+  stateRoot      : Hash
+  commitmentRoot : Hash
+  nullifierRoot  : Hash
+  proposer       : PublicKey
+  timestamp      : UInt64
+  proposerSig    : Signature
+  deriving DecidableEq, Repr
+
+/-- A block carrying a header and an ordered batch of native private transactions. -/
+structure Block where
+  header       : BlockHeader
+  transactions : Array Transaction
+  deriving DecidableEq, Repr
+
+/-- Ed25519-signed BFT checkpoint vote from an active validator. -/
+structure CheckpointVote where
+  height    : UInt64
+  stateRoot : Hash
+  blockHash : Hash
+  validator : PublicKey
+  signature : Signature
+  deriving DecidableEq, Repr
+
+/-- BFT Checkpoint proving >2/3 supermajority finality. -/
+structure BftCheckpoint where
+  height    : UInt64
+  stateRoot : Hash
+  blockHash : Hash
+  votes     : Array CheckpointVote
+  deriving DecidableEq, Repr
+
+/-- Cryptographic Fraud Proof: two distinct Ed25519-signed headers at the same `(height, round)`. -/
+structure FraudProof where
+  header1 : BlockHeader
+  header2 : BlockHeader
+  deriving DecidableEq, Repr
+
+/-- Deterministic consensus validation errors. -/
+inductive ConsensusError where
+  | noActiveValidators
+  | blockTooLarge (maxTxs : Nat) (got : Nat)
+  | invalidHeight (expected : UInt64) (got : UInt64)
+  | invalidParentHash
+  | unauthorizedProposer
+  | invalidProposerSignature
+  | invalidTxSignatureBatch
+  | invalidRoots
+  | invalidStateRoot
+  | txFailed (txIndex : Nat) (err : TxError)
+  | insufficientQuorum (required : Nat) (got : Nat)
+  | invalidCheckpointHeight
+  | invalidCheckpointRoot
+  | invalidFraudProof
+  deriving DecidableEq, Repr
+
+/-! ### Cryptographic Domain-Separated Hashing & Ed25519 Signatures (libsodium) -/
+
+@[inline] def blake2bHash (data : ByteArray) : Hash :=
+  ⟨Crypto.blake2b256 data⟩
+
+/-- Canonical signing bytes for a `PrivateTransferData`. -/
+def privateTransferSigningBytes (tx : PrivateTransferData) : ByteArray := Id.run do
+  let mut b := "LEANCHAIN_PRIV_TX_V2".toUTF8
+  for n in tx.nullifiers do
+    b := b ++ n.bytes
+  for out in tx.outputNotes do
+    b := b ++ out.commitment.bytes
+  b := Crypto.pushUInt64LE b tx.fee
+  b := b ++ tx.authPubKey.bytes
+  return b
+
+def signPrivateTransfer (tx : PrivateTransferData) (sk : ByteArray) : PrivateTransferData :=
+  { tx with signature := ⟨Crypto.ed25519Sign (privateTransferSigningBytes tx) sk⟩ }
+
+@[inline] def verifyPrivateTransferSig (tx : PrivateTransferData) : Bool :=
+  Crypto.ed25519Verify tx.signature.bytes (privateTransferSigningBytes tx) tx.authPubKey.bytes
+
+def verifyTxSig : Transaction → Bool
+  | .privateTransfer d => verifyPrivateTransferSig d
+
+/-- Canonical signing bytes for a `BlockHeader`. -/
+def blockHeaderSigningBytes (hdr : BlockHeader) : ByteArray :=
+  let b := "LEANCHAIN_BLK_HDR_V2".toUTF8
+  let b := Crypto.pushUInt64LE b hdr.height
+  let b := Crypto.pushUInt64LE b hdr.round
+  let b := b ++ hdr.parentHash.bytes
+  let b := b ++ hdr.stateRoot.bytes
+  let b := b ++ hdr.commitmentRoot.bytes
+  let b := b ++ hdr.nullifierRoot.bytes
+  let b := b ++ hdr.proposer.bytes
+  Crypto.pushUInt64LE b hdr.timestamp
+
+def signBlockHeader (hdr : BlockHeader) (sk : ByteArray) : BlockHeader :=
+  { hdr with proposerSig := ⟨Crypto.ed25519Sign (blockHeaderSigningBytes hdr) sk⟩ }
+
+@[inline] def verifyBlockHeaderSig (hdr : BlockHeader) : Bool :=
+  Crypto.ed25519Verify hdr.proposerSig.bytes (blockHeaderSigningBytes hdr) hdr.proposer.bytes
+
+def hashBlockHeader (hdr : BlockHeader) : Hash :=
+  blake2bHash ("LEANCHAIN_BLK_HASH_V2".toUTF8 ++ blockHeaderSigningBytes hdr ++ hdr.proposerSig.bytes)
+
+def checkpointVoteSigningBytes (v : CheckpointVote) : ByteArray :=
+  let b := "LEANCHAIN_BFT_CKPT_V2".toUTF8
+  let b := Crypto.pushUInt64LE b v.height
+  let b := b ++ v.stateRoot.bytes
+  let b := b ++ v.blockHash.bytes
+  b ++ v.validator.bytes
+
+def signCheckpointVote (v : CheckpointVote) (sk : ByteArray) : CheckpointVote :=
+  { v with signature := ⟨Crypto.ed25519Sign (checkpointVoteSigningBytes v) sk⟩ }
+
+@[inline] def verifyCheckpointVoteSig (v : CheckpointVote) : Bool :=
+  Crypto.ed25519Verify v.signature.bytes (checkpointVoteSigningBytes v) v.validator.bytes
+
+/-- Compute a BLAKE2b-256 note commitment `H("NOTE" || recipientViewPk || amount || blinding)`. -/
+def computeNoteCommitment (recipientViewPk : ByteArray) (amount : UInt64) (blinding : ByteArray) : Hash :=
+  let b := "LEANCHAIN_NOTE_COMMIT_V2".toUTF8 ++ recipientViewPk
+  let b := Crypto.pushUInt64LE b amount
+  blake2bHash (b ++ blinding)
+
+/-- Compute a BLAKE2b-256 nullifier `H("NULL" || spendingSk || commitment)`. -/
+def computeNullifier (spendingSk : ByteArray) (commitment : Hash) : Hash :=
+  blake2bHash ("LEANCHAIN_NULLIFIER_V2".toUTF8 ++ spendingSk ++ commitment.bytes)
+
+/-- Create an encrypted private note readable ONLY with `recipientViewPk`'s Viewing Key. -/
+def mkEncryptedNote (recipientViewPk : ByteArray) (amount : UInt64) (memo : String := "") : IO (EncryptedNote × ByteArray) := do
+  let blinding ← Crypto.randomBytes 32
+  let commit := computeNoteCommitment recipientViewPk amount blinding
+  let payload := Crypto.pushUInt64LE ByteArray.empty amount ++ blinding ++ memo.toUTF8
+  let ct ← Crypto.boxSeal payload recipientViewPk
+  return ({ commitment := commit, ciphertext := ct }, blinding)
+
+/--
+  Decrypt a private note using a `ViewingKeypair` (either by the owner's wallet
+  or by an auditor to whom the owner voluntarily disclosed their Viewing Key).
+-/
+def openEncryptedNote (note : EncryptedNote) (vk : Crypto.ViewingKeypair) : Option (UInt64 × ByteArray × String) :=
+  let pt := Crypto.boxSealOpen note.ciphertext vk.publicKey vk.secretKey
+  if pt.size < 40 then none
+  else
+    let amount := Crypto.readUInt64LE pt 0
+    let blinding := pt.extract 8 40
+    let memo := String.fromUTF8! (pt.extract 40 pt.size)
+    if computeNoteCommitment vk.publicKey amount blinding == note.commitment then
+      some (amount, blinding, memo)
+    else
+      none
+
+end LeanChain

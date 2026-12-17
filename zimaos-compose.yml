@@ -1,0 +1,39 @@
+name: leanchain
+services:
+  leanchain-node:
+    image: ghcr.io/jirkacepelka/lean-chain:latest
+    container_name: leanchain-node
+    restart: unless-stopped
+    ports:
+      - "8080:8080"   # Web Dashboard GUI (CPU, RAM, BFT Finality, Private TXs)
+      - "9001:9001"   # TCP Validator RPC (for ZeroTier / WireGuard VPN clients)
+    environment:
+      - LEANCHAIN_NODE_HOST=127.0.0.1
+      - LEANCHAIN_NODE_PORT=9001
+      - LEANCHAIN_WEB_PORT=8080
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 512M
+    x-casaos:
+      ports:
+        - container: "8080"
+          description:
+            en_us: LeanChain Web Dashboard GUI
+        - container: "9001"
+          description:
+            en_us: LeanChain TCP Validator RPC
+x-casaos:
+  architectures:
+    - amd64
+  main: leanchain-node
+  title:
+    en_us: LeanChain ($LEAN)
+  tagline:
+    en_us: Formally Verified 100% Private Blockchain Node (Lean 4 + libsodium)
+  description:
+    en_us: Ultra-lightweight, formally verified black-box blockchain node written in Lean 4 with Ed25519/BLAKE2b-256/X25519 cryptography, BFT checkpoint finality, and live Web Dashboard GUI.
+  port_map: "8080"
+  scheme: http
+  index: /

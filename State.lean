@@ -1,0 +1,176 @@
+/-
+  State.lean
+  100% Natively Private ("Black-Box") State Model for LeanChain ($LEAN).
+  There are ZERO public user accounts and ZERO plaintext user balances on-chain.
+  All `$LEAN` circulates natively as encrypted notes from Genesis onward; nothing is
+  visible unless a user voluntarily shares their Viewing Key or attaches a disclosure.
+-/
+import Std.Data.HashMap
+import Crypto
+import Types
+
+namespace LeanChain
+
+/-- Fast O(1) spent-nullifier set preventing any double-spending of private notes. -/
+abbrev NullifierSet := Std.HashMap Hash Unit
+
+/--
+  Native Black-Box Chain State:
+    - `privateSupply`: total `$LEAN` circulating in encrypted private notes
+    - `commitmentRoot`, `nullifierRoot`: BLAKE2b-256 cryptographic accumulators
+    - `notes`: on-chain encrypted private notes (readable ONLY via owner's Viewing Key)
+    - `nullifiers`: spent private note nullifiers (replay / double-spend prevention)
+-/
+structure ChainState where
+  privateSupply   : UInt64 := 0
+  commitmentRoot  : Hash := zeroHash
+  nullifierRoot   : Hash := zeroHash
+  commitmentCount : UInt64 := 0
+  notes           : Array EncryptedNote := #[]
+  nullifiers      : NullifierSet := {}
+  height          : UInt64 := 0
+  round           : UInt64 := 0
+  lastBlockHash   : Hash := zeroHash
+
+/-- Total validator bonded stake (including slashed stake held in treasury). -/
+def totalValidatorStake (vs : ValidatorSet) : Nat :=
+  (vs.validators.toList.map (fun v => v.stake.toNat)).sum + vs.treasuryStake.toNat
+
+/--
+  Total `$LEAN` supply across the entire protocol:
+  all private circulating notes + all consensus validator bonds (including treasury).
+-/
+def totalSupply (state : ChainState) (vs : ValidatorSet) : Nat :=
+  state.privateSupply.toNat + totalValidatorStake vs
+
+/-- Cryptographic BLAKE2b-256 state root committing to the entire black-box state. -/
+def computeStateRoot (state : ChainState) : Hash :=
+  let b := "LEANCHAIN_BLACKBOX_ROOT_V2".toUTF8
+  let b := Crypto.pushUInt64LE b state.privateSupply
+  let b := b ++ state.commitmentRoot.bytes
+  let b := b ++ state.nullifierRoot.bytes
+  blake2bHash (Crypto.pushUInt64LE b state.commitmentCount)
+
+/-- Check and insert a list of nullifiers into `NullifierSet`, rejecting any duplicate. -/
+def insertNullifiers (ns : NullifierSet) (root : Hash) : List Hash → Except TxError (NullifierSet × Hash)
+  | [] => .ok (ns, root)
+  | n :: rest =>
+    if ns.contains n then
+      .error .duplicateNullifier
+    else
+      let newRoot := blake2bHash ("LEANCHAIN_NF_ACC_V2".toUTF8 ++ root.bytes ++ n.bytes)
+      insertNullifiers (ns.insert n ()) newRoot rest
+
+/-- Append encrypted notes to the black-box ledger and update the BLAKE2b-256 commitment root. -/
+def appendNotes (state : ChainState) (newNotes : Array EncryptedNote) : ChainState :=
+  newNotes.foldl (init := state) fun st note =>
+    let newRoot := blake2bHash ("LEANCHAIN_CM_ACC_V2".toUTF8 ++ st.commitmentRoot.bytes ++ note.commitment.bytes)
+    {
+      st with
+      commitmentRoot  := newRoot
+      commitmentCount := st.commitmentCount + 1
+      notes           := st.notes.push note
+    }
+
+/-- Construct a 100% natively private Genesis state directly from encrypted genesis notes. -/
+def mkGenesisState (genesisNotes : Array EncryptedNote) (genesisPrivateSupply : UInt64) : ChainState :=
+  let base : ChainState := { privateSupply := genesisPrivateSupply }
+  let seeded := appendNotes base genesisNotes
+  { seeded with lastBlockHash := computeStateRoot seeded }
+
+/--
+  Pure single-transaction state transition (executes after signature check).
+  Separated so parallel 4-core signature verification and sequential state execution
+  share the exact same formally verified core transition!
+-/
+def applyTxCore
+    (cfg : ChainConfig)
+    (state : ChainState)
+    (tx : Transaction) : Except TxError ChainState :=
+  match tx with
+  | .privateTransfer data =>
+    if data.fee < cfg.minFee then
+      .error (.feeTooLow cfg.minFee data.fee)
+    else if data.nullifiers.isEmpty then
+      .error .emptyNullifiers
+    else if data.outputNotes.isEmpty then
+      .error .emptyOutputs
+    else if data.fee.toNat ≤ state.privateSupply.toNat then
+      match insertNullifiers state.nullifiers state.nullifierRoot data.nullifiers.toList with
+      | .error e => .error e
+      | .ok (newNullifiers, newNfRoot) =>
+        let st1 := {
+          state with
+          nullifiers    := newNullifiers
+          nullifierRoot := newNfRoot
+        }
+        .ok (appendNotes st1 data.outputNotes)
+    else
+      .error (.insufficientPrivateSupply state.privateSupply data.fee.toNat)
+
+/--
+  Full pure single-transaction state transition:
+  verifies the libsodium Ed25519 signature and executes `applyTxCore`.
+-/
+def applyTx
+    (cfg : ChainConfig)
+    (state : ChainState)
+    (tx : Transaction) : Except TxError ChainState :=
+  if !verifyTxSig tx then
+    .error .invalidSignature
+  else
+    applyTxCore cfg state tx
+
+/-- Pure sequential execution of a list of transactions (with signature check). -/
+def applyTxList
+    (cfg : ChainConfig)
+    (state : ChainState)
+    (txs : List Transaction)
+    (idx : Nat := 0) : Except (Nat × TxError) ChainState :=
+  match txs with
+  | [] => .ok state
+  | tx :: rest =>
+    match applyTx cfg state tx with
+    | .error e => .error (idx, e)
+    | .ok nextState => applyTxList cfg nextState rest (idx + 1)
+
+/-- Pure sequential core execution (when Ed25519 signatures were already verified in parallel). -/
+def applyTxCoreList
+    (cfg : ChainConfig)
+    (state : ChainState)
+    (txs : List Transaction)
+    (idx : Nat := 0) : Except (Nat × TxError) ChainState :=
+  match txs with
+  | [] => .ok state
+  | tx :: rest =>
+    match applyTxCore cfg state tx with
+    | .error e => .error (idx, e)
+    | .ok nextState => applyTxCoreList cfg nextState rest (idx + 1)
+
+def applyTxBatch (cfg : ChainConfig) (state : ChainState) (txs : Array Transaction) : Except (Nat × TxError) ChainState :=
+  applyTxList cfg state txs.toList 0
+
+def applyTxCoreBatch (cfg : ChainConfig) (state : ChainState) (txs : Array Transaction) : Except (Nat × TxError) ChainState :=
+  applyTxCoreList cfg state txs.toList 0
+
+/--
+  Wallet / Voluntary Disclosure scanner:
+  Decrypts ONLY the notes belonging to `vk` (or voluntarily disclosed via `vk`),
+  and returns `(commitment, amount, memo, isSpent)`!
+-/
+def scanPrivateBalance
+    (state : ChainState)
+    (vk : Crypto.ViewingKeypair)
+    (spendingSk? : Option ByteArray := none) : Array (Hash × UInt64 × String × Bool) := Id.run do
+  let mut found : Array (Hash × UInt64 × String × Bool) := #[]
+  for note in state.notes do
+    match openEncryptedNote note vk with
+    | some (amt, _, memo) =>
+      let spent := match spendingSk? with
+        | some sk => state.nullifiers.contains (computeNullifier sk note.commitment)
+        | none => false
+      found := found.push (note.commitment, amt, memo, spent)
+    | none => pure ()
+  return found
+
+end LeanChain
