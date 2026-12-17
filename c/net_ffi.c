@@ -39,17 +39,29 @@
   __declspec(dllimport) int __stdcall closesocket(sock_t s);
   #define CLOSE_SOCK closesocket
 #else
-  #include <sys/types.h>
-  #include <sys/socket.h>
-  #include <netinet/in.h>
-  #include <unistd.h>
   typedef int sock_t;
-  typedef struct sockaddr_in sockaddr_in_t;
   #define INVALID_SOCK (-1)
-  #define AF_INET_V AF_INET
-  #define SOCK_STREAM_V SOCK_STREAM
-  #define SOL_SOCKET_V SOL_SOCKET
-  #define SO_REUSEADDR_V SO_REUSEADDR
+  #define AF_INET_V 2
+  #define SOCK_STREAM_V 1
+  #define SOL_SOCKET_V 1
+  #define SO_REUSEADDR_V 2
+
+  typedef struct {
+      uint16_t sin_family;
+      uint16_t sin_port;
+      uint32_t sin_addr;
+      uint8_t  sin_zero[8];
+  } sockaddr_in_t;
+
+  extern int socket(int domain, int type, int protocol);
+  extern int setsockopt(int sockfd, int level, int optname, const void *optval, uint32_t optlen);
+  extern int bind(int sockfd, const void *addr, uint32_t addrlen);
+  extern int listen(int sockfd, int backlog);
+  extern int accept(int sockfd, void *addr, uint32_t *addrlen);
+  extern int connect(int sockfd, const void *addr, uint32_t addrlen);
+  extern int64_t send(int sockfd, const void *buf, size_t len, int flags);
+  extern int64_t recv(int sockfd, void *buf, size_t len, int flags);
+  extern int close(int fd);
   #define CLOSE_SOCK close
 #endif
 
@@ -142,11 +154,7 @@ LEAN_EXPORT lean_obj_res lean_tcp_listen(b_lean_obj_arg host_obj, uint16_t port,
     for (size_t i = 0; i < sizeof(addr); i++) ((uint8_t *)&addr)[i] = 0;
     addr.sin_family = AF_INET_V;
     addr.sin_port = to_be16(port);
-#ifdef _WIN32
     addr.sin_addr = ip_net;
-#else
-    addr.sin_addr.s_addr = ip_net;
-#endif
 
     if (bind(fd, (const void *)&addr, (int)sizeof(addr)) != 0) {
         CLOSE_SOCK(fd);
@@ -185,11 +193,7 @@ LEAN_EXPORT lean_obj_res lean_tcp_connect(b_lean_obj_arg host_obj, uint16_t port
     for (size_t i = 0; i < sizeof(addr); i++) ((uint8_t *)&addr)[i] = 0;
     addr.sin_family = AF_INET_V;
     addr.sin_port = to_be16(port);
-#ifdef _WIN32
     addr.sin_addr = ip_net;
-#else
-    addr.sin_addr.s_addr = ip_net;
-#endif
     if (connect(fd, (const void *)&addr, (int)sizeof(addr)) != 0) {
         CLOSE_SOCK(fd);
         return lean_io_result_mk_ok(lean_box_uint64((uint64_t)-1));
