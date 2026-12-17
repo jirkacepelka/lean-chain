@@ -11,6 +11,7 @@ services:
       - /DATA/AppData/leanchain/archive:/data
     environment:
       - LEANCHAIN_MODE=archive
+      - LEANCHAIN_BLOOM_MB=2048
       - LEANCHAIN_ARCHIVE_FILE=/data/archive.bin
       - LEANCHAIN_NODE_HOST=127.0.0.1
       - LEANCHAIN_NODE_PORT=9001
@@ -19,7 +20,7 @@ services:
       resources:
         limits:
           cpus: "4.0"
-          memory: 256M
+          memory: 2560M
     x-casaos:
       ports:
         - container: "8080"
@@ -38,6 +39,7 @@ services:
       - "19002:9001"  # Stateless Validator TCP RPC
     environment:
       - LEANCHAIN_MODE=stateless
+      - LEANCHAIN_BLOOM_MB=2048
       - LEANCHAIN_NODE_HOST=127.0.0.1
       - LEANCHAIN_NODE_PORT=9001
       - LEANCHAIN_WEB_PORT=8080
@@ -45,7 +47,7 @@ services:
       resources:
         limits:
           cpus: "4.0"
-          memory: 256M
+          memory: 2560M
     x-casaos:
       ports:
         - container: "8080"

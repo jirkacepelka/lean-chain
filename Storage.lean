@@ -7,8 +7,11 @@
 
 namespace LeanChain.Storage
 
+@[extern "lean_bloom_init"]
+opaque bloomInit (sizeMB : UInt64) : IO UInt64
+
 @[extern "lean_bloom_reset"]
-opaque bloomReset : IO Unit
+opaque bloomReset : IO UInt64
 
 @[extern "lean_bloom_may_contain"]
 opaque bloomMayContainRaw (nf : @& ByteArray) : UInt8

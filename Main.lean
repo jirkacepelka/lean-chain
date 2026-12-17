@@ -85,7 +85,7 @@ def mkBlackBoxGenesis (keys : DevKeys) : IO (ConsensusState × EncryptedNote × 
 
 def runBlackBoxDemo : IO UInt32 := do
   sodiumInit
-  bloomReset
+  let _ ← bloomInit 16
   let keys := mkDevKeys
   let (cs0, aliceGenNote, bobGenNote) ← mkBlackBoxGenesis keys
   let mut cs := cs0
@@ -191,7 +191,10 @@ def formatNodeStatus (mode : NodeMode) (cs : ConsensusState) (diskBytes : UInt64
 
 def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : String) : IO UInt32 := do
   sodiumInit
-  bloomReset
+  let bloomReqMB : UInt64 := match (← IO.getEnv "LEANCHAIN_BLOOM_MB") with
+    | some s => match s.toNat? with | some n => UInt64.ofNat n | none => 2048
+    | none => 2048
+  let actualBloomMB ← bloomInit bloomReqMB
   let keys := mkDevKeys
   let (cs0, _, _) ← mkBlackBoxGenesis keys
   let mut cs := cs0
@@ -210,7 +213,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
     return 1
 
   let disk0 ← archiveBytesWritten
-  IO.println s!"LeanChain {mode.toString} Node listening on {host}:{port} (O(1) RAM: 16 MiB Bloom filter)"
+  IO.println s!"LeanChain {mode.toString} Node listening on {host}:{port} (O(1) RAM: {actualBloomMB} MiB Bloom filter)"
   IO.println s!"  {formatNodeStatus mode cs disk0}"
   (← IO.getStdout).flush
 
