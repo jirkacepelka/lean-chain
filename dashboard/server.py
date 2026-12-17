@@ -197,6 +197,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="controls">
       <input id="amt" type="number" min="1" value="250" placeholder="Částka $LEAN" />
       <button class="btn-primary" onclick="sendTx()">Odeslat soukromou TX (Soft-Confirm)</button>
+      <button class="btn-primary" style="background:var(--purple);color:#140826" onclick="doCmd('BATCH 1000')">Dávka 1 000 TX (1 blok · 4 jádra)</button>
       <button class="btn-green" onclick="doCmd('CHECKPOINT')">Potvrdit BFT Checkpoint (3/4 Finalita)</button>
       <button class="btn-amber" onclick="doCmd('SKIP')">Simulovat Timeout Skip (0% Slashing)</button>
     </div>
@@ -287,7 +288,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             cmd = qs.get("c", [""])[0].strip()
             allowed = cmd in ("STATUS", "CHECKPOINT", "SKIP") or (
-                cmd.startswith("SEND ") and cmd.split()[1].isdigit()
+                (cmd.startswith("SEND ") or cmd.startswith("BATCH "))
+                and len(cmd.split()) == 2
+                and cmd.split()[1].isdigit()
             )
             if not allowed:
                 return self._json({"ok": False, "error": "Command not allowed"}, 400)

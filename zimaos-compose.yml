@@ -5,8 +5,8 @@ services:
     container_name: leanchain-node
     restart: unless-stopped
     ports:
-      - "8080:8080"   # Web Dashboard GUI (CPU, RAM, BFT Finality, Private TXs)
-      - "9001:9001"   # TCP Validator RPC (for ZeroTier / WireGuard VPN clients)
+      - "18080:8080"  # Web Dashboard GUI (CPU, RAM, BFT Finality, Private TXs)
+      - "19001:9001"  # TCP Validator RPC (for ZeroTier / WireGuard VPN clients)
     environment:
       - LEANCHAIN_NODE_HOST=127.0.0.1
       - LEANCHAIN_NODE_PORT=9001
@@ -14,8 +14,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "2.0"
-          memory: 512M
+          cpus: "4.0"
+          memory: 1024M
     x-casaos:
       ports:
         - container: "8080"

@@ -318,6 +318,38 @@ def runNode (host : String) (port : UInt16) : IO UInt32 := do
               cs := next
               pure s!"OK PRIVATE_SOFT_CONFIRMED {formatNodeStatus cs}"
         | none => pure "ERR Invalid amount"
+      | ["BATCH", countStr] =>
+        match countStr.toNat? with
+        | some cnt =>
+          let batchSize := min cnt cs.config.maxTxsPerBlock
+          if batchSize == 0 then
+            pure "ERR Batch size must be > 0"
+          else
+            let (baseNote, _) ← mkEncryptedNote keys.bobVk.publicKey 10 "Batch private note"
+            let mut batch : Array Transaction := Array.mkEmpty batchSize
+            for _ in [0:batchSize] do
+              let nf := blake2bHash (Crypto.pushUInt64LE "VPN_BATCH_NF_V2".toUTF8 txCounter)
+              txCounter := txCounter + 1
+              let u : PrivateTransferData := {
+                nullifiers := #[nf], outputNotes := #[baseNote], fee := 1,
+                proof := ByteArray.empty, authPubKey := ⟨keys.aliceKp.publicKey⟩,
+                signature := zeroSig, disclosure := none
+              }
+              batch := batch.push (.privateTransfer (signPrivateTransfer u keys.aliceKp.secretKey))
+            let leaderPk := (expectedProposer cs.config cs.validatorSet (cs.softState.height + 1) cs.softState.round).getD ⟨keys.valKps[0]!.publicKey⟩
+            let leaderSk := match keys.valKps.find? (fun kp => kp.publicKey == leaderPk.bytes) with
+              | some kp => kp.secretKey
+              | none => keys.valKps[0]!.secretKey
+            let nowNanos ← IO.monoNanosNow
+            match produceBlock cs.config cs.validatorSet cs.softState batch (UInt64.ofNat (nowNanos / 1_000_000_000)) leaderSk 4 with
+            | .error e => pure s!"ERR {repr e}"
+            | .ok (blk, _) =>
+              match applySoftBlock cs blk 4 with
+              | .error e => pure s!"ERR {repr e}"
+              | .ok next =>
+                cs := next
+                pure s!"OK BATCH_CONFIRMED TXS={batchSize} {formatNodeStatus cs}"
+        | none => pure "ERR Invalid batch count"
       | ["SHUTDOWN"] =>
         let _ ← tcpSendFrame cfd "OK SHUTTING_DOWN".toUTF8
         tcpClose cfd
