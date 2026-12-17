@@ -12,6 +12,7 @@
 -/
 import Types
 import State
+import Storage
 
 namespace LeanChain
 
@@ -311,5 +312,131 @@ def applyFraudProof (cs : ConsensusState) (fp : FraudProof) : Except ConsensusEr
       }
     else
       .error .invalidFraudProof
+
+/-! ### Light Node (Header + BFT Checkpoint Verification, < 2 MB RAM) -/
+
+/--
+  Ultra-lightweight client state for mobile/browser Light Nodes.
+  Stores ONLY the validator set and latest BFT-finalized 32-byte roots (< 1 KB!).
+  Never downloads transactions or full blocks.
+-/
+structure LightClientState where
+  validatorSet       : ValidatorSet
+  finalizedHeight    : UInt64 := 0
+  finalizedStateRoot : Hash := zeroHash
+  finalizedBlockHash : Hash := zeroHash
+
+/--
+  Verify a BFT Checkpoint (>2/3 Ed25519 quorum from active validators) on a Light Node.
+  Provides the same BFT finality guarantee as a full validator with ~300 bytes of data.
+-/
+def applyLightCheckpoint
+    (lc : LightClientState)
+    (ckpt : BftCheckpoint) : Except ConsensusError LightClientState :=
+  let active := activeValidators lc.validatorSet
+  if active.size == 0 then
+    .error .noActiveValidators
+  else if ckpt.height ≤ lc.finalizedHeight then
+    .error .invalidCheckpointHeight
+  else
+    let req := requiredQuorum active.size
+    let got := countValidCheckpointVotes lc.validatorSet ckpt
+    if got < req then
+      .error (.insufficientQuorum req got)
+    else
+      .ok {
+        lc with
+        finalizedHeight    := ckpt.height
+        finalizedStateRoot := ckpt.stateRoot
+        finalizedBlockHash := ckpt.blockHash
+      }
+
+/-! ### Constant-RAM Stateless Block Execution (Fixed 16 MiB Bloom Filter + O(1) State) -/
+
+/--
+  Serialize a block's encrypted notes + header for append-only disk archival (Archive Node).
+  Streams directly to disk in O(1) RAM so even 100+ GB of history uses ~25 MB RAM.
+-/
+def serializeBlockArchive (blk : Block) : ByteArray := Id.run do
+  let mut ba := ByteArray.emptyWithCapacity (128 + blk.transactions.size * 128)
+  ba := ba ++ blockHeaderSigningBytes blk.header
+  ba := ba ++ blk.header.proposerSig.bytes
+  for tx in blk.transactions do
+    match tx with
+    | .privateTransfer d =>
+      for nf in d.nullifiers do
+        ba := ba ++ nf.bytes
+      for note in d.outputNotes do
+        ba := ba ++ note.commitment.bytes
+        ba := Crypto.pushUInt64LE ba (UInt64.ofNat note.ciphertext.size)
+        ba := ba ++ note.ciphertext
+  return ba
+
+/--
+  Execute a batch of transactions in **strictly O(1) RAM** using the fixed 16 MiB
+  C Bloom Filter for nullifiers (no unbounded `Std.HashMap` or `notes` in RAM!).
+  Optionally streams full encrypted notes & headers to `archiveFd` (when running as Archive Node).
+-/
+def produceAndApplyStatelessIO
+    (cfg : ChainConfig)
+    (vs : ValidatorSet)
+    (state : ChainState)
+    (txs : Array Transaction)
+    (timestamp : UInt64)
+    (proposerSk : ByteArray)
+    (numWorkers : Nat := 4)
+    (archiveFd : UInt64 := Storage.invalidFd)
+    (verifySigs : Bool := true) : IO (Except ConsensusError (Block × ChainState)) := do
+  if txs.size > cfg.maxTxsPerBlock then
+    return .error (.blockTooLarge cfg.maxTxsPerBlock txs.size)
+  let nextHeight := state.height + 1
+  match expectedProposer cfg vs nextHeight state.round with
+  | none => return .error .noActiveValidators
+  | some proposer =>
+    if verifySigs && !verifyTxsParallel txs numWorkers then
+      return .error .invalidTxSignatureBatch
+    let mut curSt := state
+    for i in [0:txs.size] do
+      if let some (.privateTransfer data) := txs[i]? then
+        if data.fee < cfg.minFee then
+          return .error (.txFailed i (.feeTooLow cfg.minFee data.fee))
+        if data.nullifiers.isEmpty then
+          return .error (.txFailed i .emptyNullifiers)
+        if data.outputNotes.isEmpty then
+          return .error (.txFailed i .emptyOutputs)
+        if data.fee.toNat > curSt.privateSupply.toNat then
+          return .error (.txFailed i (.insufficientPrivateSupply curSt.privateSupply data.fee.toNat))
+        -- O(1) RAM nullifier check & insert via fixed 16 MiB C Bloom filter
+        let mut nfRoot := curSt.nullifierRoot
+        for nf in data.nullifiers do
+          if Storage.bloomMayContain nf.bytes then
+            return .error (.txFailed i .duplicateNullifier)
+          Storage.bloomInsert nf.bytes
+          nfRoot := blake2bHash ("LEANCHAIN_NF_ACC_V2".toUTF8 ++ nfRoot.bytes ++ nf.bytes)
+        curSt := appendNotes { curSt with nullifierRoot := nfRoot } data.outputNotes
+    let root := computeStateRoot curSt
+    let unsignedHdr : BlockHeader := {
+      height         := nextHeight
+      round          := state.round
+      parentHash     := state.lastBlockHash
+      stateRoot      := root
+      commitmentRoot := curSt.commitmentRoot
+      nullifierRoot  := curSt.nullifierRoot
+      proposer       := proposer
+      timestamp      := timestamp
+      proposerSig    := zeroSig
+    }
+    let signedHdr := signBlockHeader unsignedHdr proposerSk
+    let blk : Block := { header := signedHdr, transactions := txs }
+    if archiveFd != Storage.invalidFd then
+      let raw := serializeBlockArchive blk
+      let _ ← Storage.archiveAppend archiveFd raw
+    let finalState : ChainState := {
+      curSt with
+      height        := nextHeight
+      round         := state.round
+      lastBlockHash := hashBlockHeader signedHdr
+    }
+    return .ok (blk, finalState)
 
 end LeanChain

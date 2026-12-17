@@ -1,13 +1,17 @@
 name: leanchain
 services:
-  leanchain-node:
+  leanchain-archive:
     image: ghcr.io/jirkacepelka/lean-chain:latest
-    container_name: leanchain-node
+    container_name: leanchain-archive
     restart: unless-stopped
     ports:
-      - "18080:8080"  # Web Dashboard GUI (CPU, RAM, BFT Finality, Private TXs)
-      - "19001:9001"  # TCP Validator RPC (for ZeroTier / WireGuard VPN clients)
+      - "18080:8080"  # Archive Node Web Dashboard GUI
+      - "19001:9001"  # Archive Node TCP Validator RPC
+    volumes:
+      - /DATA/AppData/leanchain/archive:/data
     environment:
+      - LEANCHAIN_MODE=archive
+      - LEANCHAIN_ARCHIVE_FILE=/data/archive.bin
       - LEANCHAIN_NODE_HOST=127.0.0.1
       - LEANCHAIN_NODE_PORT=9001
       - LEANCHAIN_WEB_PORT=8080
@@ -15,25 +19,51 @@ services:
       resources:
         limits:
           cpus: "4.0"
-          memory: 1024M
+          memory: 256M
     x-casaos:
       ports:
         - container: "8080"
           description:
-            en_us: LeanChain Web Dashboard GUI
+            en_us: LeanChain Archive Node Web GUI
         - container: "9001"
           description:
-            en_us: LeanChain TCP Validator RPC
+            en_us: LeanChain Archive Node TCP RPC
+
+  leanchain-stateless:
+    image: ghcr.io/jirkacepelka/lean-chain:latest
+    container_name: leanchain-stateless
+    restart: unless-stopped
+    ports:
+      - "18081:8080"  # Stateless Validator Web Dashboard GUI
+      - "19002:9001"  # Stateless Validator TCP RPC
+    environment:
+      - LEANCHAIN_MODE=stateless
+      - LEANCHAIN_NODE_HOST=127.0.0.1
+      - LEANCHAIN_NODE_PORT=9001
+      - LEANCHAIN_WEB_PORT=8080
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 256M
+    x-casaos:
+      ports:
+        - container: "8080"
+          description:
+            en_us: LeanChain Stateless Validator Web GUI
+        - container: "9001"
+          description:
+            en_us: LeanChain Stateless Validator TCP RPC
 x-casaos:
   architectures:
     - amd64
-  main: leanchain-node
+  main: leanchain-archive
   title:
-    en_us: LeanChain ($LEAN)
+    en_us: LeanChain ($LEAN) Archive + Stateless
   tagline:
-    en_us: Formally Verified 100% Private Blockchain Node (Lean 4 + libsodium)
+    en_us: O(1)-RAM Private Blockchain (Archive + Stateless Validators)
   description:
-    en_us: Ultra-lightweight, formally verified black-box blockchain node written in Lean 4 with Ed25519/BLAKE2b-256/X25519 cryptography, BFT checkpoint finality, and live Web Dashboard GUI.
-  port_map: "8080"
+    en_us: Formally verified 100% natively private Lean 4 blockchain running both an Archive Node (streaming encrypted notes to /data) and a Stateless Validator (O(1) RAM via fixed 16 MiB Bloom filter).
+  port_map: "18080"
   scheme: http
   index: /

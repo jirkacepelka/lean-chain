@@ -15,18 +15,18 @@ namespace LeanChain
 abbrev NullifierSet := Std.HashMap Hash Unit
 
 /--
-  Native Black-Box Chain State:
+  Native Black-Box Chain State (O(1) RAM for commitments — ZERO `notes` stored in RAM!):
     - `privateSupply`: total `$LEAN` circulating in encrypted private notes
-    - `commitmentRoot`, `nullifierRoot`: BLAKE2b-256 cryptographic accumulators
-    - `notes`: on-chain encrypted private notes (readable ONLY via owner's Viewing Key)
-    - `nullifiers`: spent private note nullifiers (replay / double-spend prevention)
+    - `commitmentRoot`, `nullifierRoot`: 32-byte BLAKE2b-256 cryptographic accumulators
+    - `commitmentCount`: total private notes ever created
+    - `nullifiers`: spent private note nullifiers (used in pure formal specification;
+      live stateless/archive nodes also run the fixed 16 MiB C Bloom Filter + disk log)
 -/
 structure ChainState where
   privateSupply   : UInt64 := 0
   commitmentRoot  : Hash := zeroHash
   nullifierRoot   : Hash := zeroHash
   commitmentCount : UInt64 := 0
-  notes           : Array EncryptedNote := #[]
   nullifiers      : NullifierSet := {}
   height          : UInt64 := 0
   round           : UInt64 := 0
@@ -61,7 +61,7 @@ def insertNullifiers (ns : NullifierSet) (root : Hash) : List Hash → Except Tx
       let newRoot := blake2bHash ("LEANCHAIN_NF_ACC_V2".toUTF8 ++ root.bytes ++ n.bytes)
       insertNullifiers (ns.insert n ()) newRoot rest
 
-/-- Append encrypted notes to the black-box ledger and update the BLAKE2b-256 commitment root. -/
+/-- Update the BLAKE2b-256 commitment root & count in O(1) RAM (notes are streamed to disk on archive nodes). -/
 def appendNotes (state : ChainState) (newNotes : Array EncryptedNote) : ChainState :=
   newNotes.foldl (init := state) fun st note =>
     let newRoot := blake2bHash ("LEANCHAIN_CM_ACC_V2".toUTF8 ++ st.commitmentRoot.bytes ++ note.commitment.bytes)
@@ -69,7 +69,6 @@ def appendNotes (state : ChainState) (newNotes : Array EncryptedNote) : ChainSta
       st with
       commitmentRoot  := newRoot
       commitmentCount := st.commitmentCount + 1
-      notes           := st.notes.push note
     }
 
 /-- Construct a 100% natively private Genesis state directly from encrypted genesis notes. -/
@@ -154,16 +153,16 @@ def applyTxCoreBatch (cfg : ChainConfig) (state : ChainState) (txs : Array Trans
   applyTxCoreList cfg state txs.toList 0
 
 /--
-  Wallet / Voluntary Disclosure scanner:
-  Decrypts ONLY the notes belonging to `vk` (or voluntarily disclosed via `vk`),
-  and returns `(commitment, amount, memo, isSpent)`!
+  Wallet / Voluntary Disclosure scanner (scans an array of notes fetched from an Archive Node):
+  Decrypts ONLY the notes belonging to `vk` (or voluntarily disclosed via `vk`).
 -/
-def scanPrivateBalance
+def scanPrivateNotes
+    (notes : Array EncryptedNote)
     (state : ChainState)
     (vk : Crypto.ViewingKeypair)
     (spendingSk? : Option ByteArray := none) : Array (Hash × UInt64 × String × Bool) := Id.run do
   let mut found : Array (Hash × UInt64 × String × Bool) := #[]
-  for note in state.notes do
+  for note in notes do
     match openEncryptedNote note vk with
     | some (amt, _, memo) =>
       let spent := match spendingSk? with

@@ -178,7 +178,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="card">
       <div class="label">RAM (leanchain proces)</div>
       <div class="val" style="color:var(--accent)"><span id="ram">-</span> MB</div>
-      <div class="sub">Host RAM: <span id="total_ram">-</span> MB · PID: <span id="pid">-</span></div>
+      <div class="sub">Disk archiv: <span id="disk">-</span> MB · PID: <span id="pid">-</span></div>
     </div>
     <div class="card">
       <div class="label">CPU vytížení</div>
@@ -216,7 +216,7 @@ async function refresh() {
     const d = await r.json();
     const n = d.node || {};
     const s = d.sys || {};
-    document.getElementById('conn').textContent = n.ok ? 'ONLINE · BLACK-BOX' : 'OFFLINE';
+    document.getElementById('conn').textContent = n.ok ? ('ONLINE · ' + (n.MODE || 'BLACK-BOX')) : 'OFFLINE';
     document.getElementById('height').textContent = '#' + (n.HEIGHT ?? '-');
     document.getElementById('finalized').textContent = n.FINALIZED ?? '-';
     document.getElementById('round').textContent = n.ROUND ?? '-';
@@ -225,7 +225,7 @@ async function refresh() {
     document.getElementById('supply').textContent = n.SUPPLY ?? '-';
     document.getElementById('root').textContent = n.ROOT ?? '-';
     document.getElementById('ram').textContent = s.ram_mb ?? '0';
-    document.getElementById('total_ram').textContent = s.total_ram_mb ?? '-';
+    document.getElementById('disk').textContent = n.DISK_MB ?? '0.00';
     document.getElementById('pid').textContent = s.pid ?? '-';
     document.getElementById('cpu').textContent = s.cpu_pct ?? '0';
     document.getElementById('cores').textContent = s.cpu_cores ?? '-';

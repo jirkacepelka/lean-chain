@@ -309,4 +309,36 @@ def openEncryptedNote (note : EncryptedNote) (vk : Crypto.ViewingKeypair) : Opti
     else
       none
 
+/--
+  Stateless Merkle Inclusion Proof (`siblings` with left/right direction bit).
+  Allows a Stateless Validator or Light Node holding ONLY a 32-byte `commitmentRoot`
+  to cryptographically verify that a private note exists in the ledger with ZERO disk I/O!
+-/
+structure MerkleProof where
+  siblings : Array (Hash × Bool) -- `(siblingHash, isLeftSibling)`
+  deriving DecidableEq, Repr
+
+/-- Hash two 32-byte Merkle tree children with domain separation. -/
+def merkleHashPair (left right : Hash) : Hash :=
+  blake2bHash ("LEANCHAIN_MERKLE_NODE_V2".toUTF8 ++ left.bytes ++ right.bytes)
+
+/-- Pure stateless verification of a `MerkleProof` against a 32-byte `root`. -/
+def verifyMerkleProof (root leaf : Hash) (proof : MerkleProof) : Bool :=
+  let computed := proof.siblings.foldl (init := leaf) fun cur (sib, isLeft) =>
+    if isLeft then merkleHashPair sib cur else merkleHashPair cur sib
+  computed == root
+
+/-- Node operating role for deployment (Stateless Validator, Archive Node, or Light Node). -/
+inductive NodeMode where
+  | stateless -- O(1) RAM: 32B roots + 16 MiB Bloom filter, zero notes in RAM
+  | archive   -- O(1) RAM + append-only disk archive (notes + headers streamed to /data)
+  | light     -- < 2 MB RAM: verifies BFT Checkpoint headers (>2/3 Ed25519) + Merkle proofs only
+  deriving DecidableEq, Repr
+
+/-- Format a `NodeMode` cleanly for RPC and Web GUI. -/
+def NodeMode.toString : NodeMode → String
+  | .stateless => "STATELESS"
+  | .archive   => "ARCHIVE"
+  | .light     => "LIGHT"
+
 end LeanChain
