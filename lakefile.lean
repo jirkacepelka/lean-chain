@@ -9,7 +9,7 @@ package LeanChain where
     if System.Platform.isWindows then
       #[sodiumLibPath, "-lws2_32"]
     else
-      #["-L/usr/lib/x86_64-linux-gnu", "-L/usr/lib", "-lsodium"]
+      #["/usr/lib/x86_64-linux-gnu/libsodium.a"]
 
 target crypto_ffi.o pkg : System.FilePath := do
   let oFile := pkg.buildDir / "c" / "crypto_ffi.o"
