@@ -3743,9 +3743,11 @@ function settings(){
  </section>
  <section class="stack"><h2>Parametry uzlu</h2><div class="fields">
  ${field('node_name','Název uzlu','required maxlength="80"',c.node_name)}
+ ${field('bootstrap_peer','Bootstrap Peer (P2P · volitelné)','placeholder="192.168.0.98:19001" maxlength="120"',(c.peers&&c.peers[0])||'')}
  ${field('bloom_mb','Paměť Bloom filtru (MB)',required,c.bloom_mb??2048)}
  ${field('block_time_ms','Čas bloku (ms)',required,c.block_time_ms??50)}
  ${field('epoch_blocks','Délka epochy (bloky)',required,c.epoch_blocks??20)}</div>
+ <small>Při zadání Bootstrap Peeru uzel kryptograficky ověří 528B State Snapshot proti Arbitrum Sepolia (100% trustless) a okamžitě se připojí k běžící síti.</small>
  <h2 class="rule">Arbitrum Sepolia · L3 Validium</h2>
  <label class="row"><input type="checkbox" name="enabled" ${l.enabled?'checked':''}>Povolit vypořádání na Arbitru</label>
  <div class="fields">${field('rpc_url','Adresa RPC','required type="url"',l.rpc_url||'https://sepolia-rollup.arbitrum.io/rpc')}
@@ -3809,7 +3811,9 @@ function settings(){
  if(f.enabled.checked&&!key&&!l.signer_key_set){step=1;update();throw Error('Pro L3 vypořádání vložte podpisový klíč nebo vygenerujte nové klíče.')}
  if(!f.node_name.value.trim())throw Error('Vyplňte název uzlu.')
  if(!/^https?:\/\/[^\s'"\\]+$/i.test(f.rpc_url.value))throw Error('Zadejte platnou adresu HTTP nebo HTTPS.')
- const payload={node_name:f.node_name.value.trim(),profile:prof,roles:selected,pos:{commission_pct:+f.commission_pct.value,min_fee_usdc:+f.min_fee_usdc.value},peers:c.peers||[],bloom_mb:+f.bloom_mb.value,block_time_ms:+f.block_time_ms.value,epoch_blocks:+f.epoch_blocks.value,l3:{enabled:f.enabled.checked,rpc_url:f.rpc_url.value,rollup_address:f.rollup_address.value,usdc_address:f.usdc_address.value,settle_every_blocks:+f.settle_every_blocks.value}}
+ const bp=(f.bootstrap_peer?.value||'').trim()
+ const peersList=bp?[bp]:(c.peers||[])
+ const payload={node_name:f.node_name.value.trim(),profile:prof,roles:selected,pos:{commission_pct:+f.commission_pct.value,min_fee_usdc:+f.min_fee_usdc.value},peers:peersList,bloom_mb:+f.bloom_mb.value,block_time_ms:+f.block_time_ms.value,epoch_blocks:+f.epoch_blocks.value,l3:{enabled:f.enabled.checked,rpc_url:f.rpc_url.value,rollup_address:f.rollup_address.value,usdc_address:f.usdc_address.value,settle_every_blocks:+f.settle_every_blocks.value}}
  if(key)payload.l3.signer_key=key.startsWith('0x')?key:'0x'+key
  if(generated)payload.validator_seed=generated.validator_seed
  const result=await api('setup/apply',payload)

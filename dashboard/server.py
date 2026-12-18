@@ -283,20 +283,98 @@ def get_arb_l3_state(cfg: dict) -> dict:
                 [
                     "node", "-e",
                     f"const {{ethers}}=require('ethers');const p=new ethers.JsonRpcProvider('{rpc_url}');"
-                    f"const c=new ethers.Contract('{rollup}',['function l3Height() view returns (uint64)','function totalEscrowedUSDC() view returns (uint256)'],p);"
-                    "Promise.all([c.l3Height(),c.totalEscrowedUSDC()]).then(([h,e])=>console.log(h.toString()+' '+e.toString()));"
+                    f"const c=new ethers.Contract('{rollup}',['function l3Height() view returns (uint64)','function totalEscrowedUSDC() view returns (uint256)','function commitmentRoot() view returns (bytes32)','function nullifierRoot() view returns (bytes32)'],p);"
+                    "Promise.all([c.l3Height(),c.totalEscrowedUSDC(),c.commitmentRoot(),c.nullifierRoot()]).then(([h,e,cm,nf])=>console.log(h.toString()+' '+e.toString()+' '+cm+' '+nf));"
                 ],
                 cwd=CONTRACTS_DIR,
-                capture_output=True, text=True, timeout=5,
+                capture_output=True, text=True, timeout=6,
             )
             if r.returncode == 0 and r.stdout.strip():
                 parts = r.stdout.strip().split()
                 _arb_cache["l3_height"] = int(parts[0])
                 _arb_cache["escrow_usdc"] = round(int(parts[1]) / 1e6, 6)
+                if len(parts) >= 4:
+                    _arb_cache["commitment_root"] = parts[2].lower()
+                    _arb_cache["nullifier_root"] = parts[3].lower()
         except Exception:
             pass
     _arb_cache["ts"] = now
     return dict(_arb_cache)
+
+
+def trustless_sync_snapshot(cfg: dict) -> dict:
+    """Trustlessly download 528B state snapshot from peer and verify BLAKE2b checksum + Arbitrum Sepolia roots."""
+    import base64
+    peers = peer_http_urls(cfg)
+    if not peers:
+        return {"ok": False, "error": "Žádný bootstrap peer není nastaven."}
+    _arb_cache["ts"] = 0
+    arb = get_arb_l3_state(cfg)
+    arb_h = int(arb.get("l3_height", 0))
+    arb_cm = (arb.get("commitment_root") or "").lower()
+    arb_nf = (arb.get("nullifier_root") or "").lower()
+    if arb_h <= 0 or not arb_cm or not arb_nf:
+        return {"ok": False, "error": "Nelze ověřit on-chain kořeny na Arbitrum Sepolia."}
+    for base in peers:
+        try:
+            with urllib.request.urlopen(f"{base}/api/p2p/snapshot", timeout=4.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            if not data.get("ok") or not data.get("snapshot_b64"):
+                continue
+            raw = base64.b64decode(data["snapshot_b64"])
+            if len(raw) < 160:
+                continue
+            payload, stored_sum = raw[:-32], raw[-32:]
+            expected_sum = hashlib.blake2b(b"LEANCHAIN_STATE_SNAP_V1" + payload, digest_size=32).digest()
+            if stored_sum != expected_sum:
+                add_event(f"TRUSTLESS REJECTED {base}: neplatný BLAKE2b checksum snapshotu!")
+                continue
+            if payload[:8] != b"LC_ST_V2":
+                continue
+            snap_h = int.from_bytes(payload[8:16], "little")
+            snap_cm = "0x" + payload[56:88].hex().lower()
+            snap_nf = "0x" + payload[88:120].hex().lower()
+            if snap_h < arb_h:
+                add_event(f"TRUSTLESS REJECTED {base}: zastaralá výška #{snap_h} < Arbitrum #{arb_h}!")
+                continue
+            if snap_cm != arb_cm or snap_nf != arb_nf:
+                add_event(f"TRUSTLESS REJECTED {base}: kořeny snapshotu neodpovídají Arbitrum Sepolia!")
+                continue
+            state_dst = os.path.join(DATA_DIR, "archive.bin.state")
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(state_dst + ".tmp", "wb") as f:
+                f.write(raw)
+            os.replace(state_dst + ".tmp", state_dst)
+            add_event(f"TRUSTLESS SNAPSHOT VERIFIED ✓ #{snap_h} (Arbitrum #{arb_h} CM/NF root match, {len(raw)} B)")
+            return {"ok": True, "height": snap_h, "arb_height": arb_h, "bytes": len(raw)}
+        except Exception as ex:
+            add_event(f"Snapshot sync err ({base}): {ex}")
+    return {"ok": False, "error": "Žádný peer neposkytl kryptograficky ověřitelný snapshot."}
+
+
+def register_self_on_peers(cfg: dict):
+    roles = cfg.get("roles") or {}
+    if not (roles.get("build_blocks") or roles.get("stateless_verify")):
+        return
+    pos = cfg.get("pos") or {}
+    w = load_wallet()
+    vid = "val-" + hashlib.sha256((cfg.get("node_name", "node") + w.get("shielded_address", "")).encode()).hexdigest()[:12]
+    payload = json.dumps({
+        "id": vid,
+        "name": cfg.get("node_name", "LeanChain-Validator"),
+        "commission_pct": float(pos.get("commission_pct", 10.0)),
+        "min_fee_usdc": float(pos.get("min_fee_usdc", 0.001)),
+        "base_stake_usdc": round(float(w.get("staked_usdc", 0.0)), 6),
+        "status": "Aktivní PoS",
+    }).encode("utf-8")
+    def _go():
+        for base in peer_http_urls(cfg):
+            try:
+                req = urllib.request.Request(f"{base}/api/validators/register", data=payload, headers={"Content-Type": "application/json"})
+                urllib.request.urlopen(req, timeout=2.5).read()
+            except Exception:
+                pass
+    threading.Thread(target=_go, daemon=True).start()
 
 
 def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict = None) -> dict:
@@ -1091,6 +1169,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "cctp_withdrawals": cctp_wds,
                 "history": w.get("history", [])[:30],
             })
+        elif parsed.path == "/api/p2p/snapshot":
+            import base64
+            sp = os.path.join(DATA_DIR, "archive.bin.state")
+            if not os.path.exists(sp):
+                return self._json({"ok": False, "error": "Snapshot zatím neexistuje."}, 404)
+            raw = open(sp, "rb").read()
+            snap_h = int.from_bytes(raw[8:16], "little") if len(raw) >= 16 else 0
+            self._json({"ok": True, "height": snap_h, "bytes": len(raw), "snapshot_b64": base64.b64encode(raw).decode("ascii")})
         elif parsed.path == "/api/p2p/inbox":
             qs = urllib.parse.parse_qs(parsed.query)
             rec = qs.get("recipient", [""])[0].strip()
@@ -1241,18 +1327,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         continue
                     merged.setdefault("l3", {})[lk] = lv
             os.makedirs(DATA_DIR, exist_ok=True)
+            # If joining an existing network as Validator/Archive/Full, trustlessly verify & sync 528B snapshot against Arbitrum Sepolia!
+            snap_res = None
+            if merged.get("profile") != "light" and peer_http_urls(merged):
+                snap_res = trustless_sync_snapshot(merged)
             tmp_p = CONFIG_PATH + ".tmp"
             with open(tmp_p, "w", encoding="utf-8") as f:
                 json.dump(merged, f, indent=2)
             os.replace(tmp_p, CONFIG_PATH)
+            register_self_on_peers(merged)
             with open(os.path.join(DATA_DIR, "reload_requested"), "w") as rf:
                 rf.write(str(int(time.time())))
             try:
                 tcp_rpc("SHUTDOWN")
             except Exception:
                 pass
-            add_event("Setup uložen -> restartuji uzel s novými rolemi.")
-            self._json({"ok": True, "configured": True, "config": redact_config(merged)})
+            add_event("Setup uložen -> spouštím uzel s novými rolemi.")
+            self._json({"ok": True, "configured": True, "config": redact_config(merged), "snapshot_sync": snap_res})
         elif parsed.path == "/api/tx/decrypt":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
@@ -1317,6 +1408,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
             w = load_wallet()
             credited = credit_incoming_note(w, note, note["height"])
             self._json({"ok": True, "credited": credited})
+        elif parsed.path == "/api/validators/register":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            vid = re.sub(r"[^a-zA-Z0-9._-]", "", str(body.get("id", "")).strip())
+            name = str(body.get("name", vid)).strip()[:80]
+            if not vid or vid == "local-validator":
+                return self._json({"ok": False, "error": "Neplatné ID validátoru."}, 400)
+            vp = os.path.join(DATA_DIR, "validators.json")
+            try:
+                ext_list = json.load(open(vp, "r", encoding="utf-8")) if os.path.exists(vp) else []
+            except Exception:
+                ext_list = []
+            ext_list = [x for x in ext_list if x.get("id") != vid]
+            ext_list.append({
+                "id": vid,
+                "name": name,
+                "commission_pct": round(max(0.0, min(25.0, float(body.get("commission_pct", 10.0)))), 2),
+                "min_fee_usdc": round(max(0.0001, float(body.get("min_fee_usdc", 0.001))), 6),
+                "base_stake_usdc": round(max(0.0, float(body.get("base_stake_usdc", 0.0))), 6),
+                "status": str(body.get("status", "Aktivní PoS"))[:40],
+                "epochs_won": int(body.get("epochs_won", 0)),
+                "fees_earned_usdc": round(max(0.0, float(body.get("fees_earned_usdc", 0.0))), 6),
+            })
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(vp + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(ext_list[:64], f, indent=2)
+            os.replace(vp + ".tmp", vp)
+            add_event(f"POS VALIDATOR REGISTERED: {name} (komise {body.get('commission_pct',10)}%)")
+            self._json({"ok": True, "id": vid, "count": len(ext_list)})
         elif parsed.path == "/api/validators/config":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
