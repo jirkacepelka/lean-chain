@@ -2942,7 +2942,21 @@ function validator(){
  ${resources}</div>${events}`
 }
 function nodes(){
- view.innerHTML=`<div class="split"><section class="card stack"><div class="between"><h2>Uzel sítě</h2><span class="tag">PoA 1/1</span></div><div id="nodeInfo"></div></section>${resources}</div>${events}`
+ view.innerHTML=`<section class="card stack"><div class="between"><h2>Validátoři sítě (Delegated USDC PoS)</h2><span class="tag ok" id="posBadge">Delegated USDC PoS · 10 epoch unbonding</span></div>
+ <div class="scroll"><table><thead><tr><th>Validátor</th><th>Celkový stake</th><th>Šance na epochu</th><th>Komise</th><th>Min. TX poplatek</th><th>Reálné APY</th><th>Stav</th></tr></thead><tbody id="valRows"></tbody></table></div></section>
+ <div class="split"><section class="card stack"><div class="between"><h2>Lokální uzel</h2><span class="tag ok">USDC PoS</span></div><div id="nodeInfo"></div></section>${resources}</div>${events}`
+}
+function drawValidators(v){
+ const list=v.validators||[]
+ html('valRows',list.map(x=>`<tr>
+  <td><strong>${esc(x.name)}</strong>${x.is_local?' <span class="tag">Tento uzel</span>':''}</td>
+  <td class="mono">${cash(x.total_stake_usdc)}</td>
+  <td><strong>${num(x.epoch_chance_pct,2)} %</strong></td>
+  <td>${num(x.commission_pct,2)} %</td>
+  <td class="mono">${num(x.min_fee_usdc,4)} USDC</td>
+  <td>${num(x.real_apy_pct,2)} %</td>
+  <td><span class="tag ok">${esc(x.status)}</span></td>
+ </tr>`).join('')||empty('Žádní registrovaní validátoři.'))
 }
 function updateStatus(record=false){
  const {node:n={},validator_stats:v={},sys:s={},release:r={},events:log=[]}=statusData
@@ -3550,18 +3564,27 @@ function operation(op){
  const title={send:'Odeslat USDC',stake:'Staking USDC',bridge:'Bridge'}[op]
  panel(title,'<form id="operation" autocomplete="off" class="stack"></form><div class="notice error" role="alert" id="formError"></div>')
  const form=$('operation')
- if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Adresa příjemce','required pattern="0zk[a-zA-Z0-9]+" placeholder="0zk…"')}${field('memo','Šifrované memo (volitelné)','maxlength="120" placeholder="Zpráva pro příjemce"')}<div class="between"><small>Poplatek za převod</small><b>0,001 USDC</b></div><button class="primary">Zkontrolovat převod</button>`
+ const sendFeeMicro=Math.max(100,Math.round((wallet.min_fee_usdc||0.001)*1e6))
+ if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Adresa příjemce','required pattern="0zk[a-zA-Z0-9]+" placeholder="0zk…"')}${field('memo','Šifrované memo (volitelné)','maxlength="120" placeholder="Zpráva pro příjemce"')}<div class="between"><small>Poplatek validátora</small><b>${num(sendFeeMicro/1e6,4)} USDC</b></div><button class="primary">Zkontrolovat převod</button>`
+ const vals=wallet.validators?.length?wallet.validators:[{id:'local-validator',name:'LeanChain-L3-Node',commission_pct:10,epoch_chance_pct:100,total_stake_usdc:wallet.staked_usdc||0,real_apy_pct:wallet.apy_est_pct||0}]
  if(op==='stake'){
- form.innerHTML=`<div class="between"><span>Bond validátora</span><b class="tag ok">${num(wallet.apy_est_pct)} % APY</b></div>
- <div class="switch"><button type="button" data-side="stake" aria-pressed="true">Vložit</button><button type="button" data-side="unstake" aria-pressed="false">Uvolnit</button></div><input name="direction" type="hidden" value="stake">
- ${amountField()}<small id="stakeNote">Vložené USDC nelze utratit, dokud je neuvolníte. Roční výnos je odhad uzlu.</small><button class="primary" id="stakeGo">Vložit do stakingu</button>`
+ const valOpts=vals.map(v=>`<option value="${esc(v.id)}">${esc(v.name)} · Komise ${num(v.commission_pct,1)} % · Šance ${num(v.epoch_chance_pct,1)} % · ${cash(v.total_stake_usdc)}</option>`).join('')
+ form.innerHTML=`<div class="between"><span>Delegated USDC PoS</span><b class="tag ok" id="valApy">${num(vals[0].real_apy_pct,2)} % APY</b></div>
+ <label>Vybrat validátora<select name="validator_id" id="valSel">${valOpts}</select></label>
+ <div class="switch"><button type="button" data-side="stake" aria-pressed="true">Delegovat</button><button type="button" data-side="unstake" aria-pressed="false">Uvolnit</button></div><input name="direction" type="hidden" value="stake">
+ ${amountField()}<small id="stakeNote">Unbonding: 10 epoch (~10 s) · Min. bond validátora: 1,00 USDC · Odměny pouze z reálných TX poplatků.</small><button class="primary" id="stakeGo">Delegovat USDC</button>`
+ $('valSel').onchange=()=>{
+  const cur=vals.find(v=>v.id===$('valSel').value)||vals[0]
+  set('valApy',num(cur.real_apy_pct,2)+' % APY')
+  form.updateFunds()
+ }
  for(const b of form.querySelectorAll('[data-side]'))b.onclick=()=>{
  const side=b.dataset.side
  if(form.elements.direction.value===side)return
  form.elements.direction.value=side
  for(const option of form.querySelectorAll('[data-side]'))option.setAttribute('aria-pressed',String(option===b))
- set('stakeGo',side==='stake'?'Vložit do stakingu':'Uvolnit ze stakingu')
- set('stakeNote',side==='stake'?'Vložené USDC nelze utratit, dokud je neuvolníte. Roční výnos je odhad uzlu.':'Uvolněná částka se přesune do dostupného zůstatku.')
+ set('stakeGo',side==='stake'?'Delegovat USDC':'Uvolnit ze stakingu')
+ set('stakeNote',side==='stake'?'Unbonding: 10 epoch (~10 s) · Min. bond validátora: 1,00 USDC · Odměny pouze z reálných TX poplatků.':'Uvolněná částka se po 10 epochách přesune do dostupného zůstatku.')
  form.elements.amount_usdc.value='';form.updateFunds()
  }
  }
@@ -3573,22 +3596,35 @@ function operation(op){
  <button class="primary">Vybrat USDC</button>`
  $('depositTab').onclick=depositDialog
  }
- bindAmount(form,op)
+ const stakeLimit=op==='stake'?()=>{
+  if(form.elements.direction.value==='unstake'){
+   const vid=form.elements.validator_id?.value||'local-validator'
+   const d=(wallet.delegations&&wallet.delegations[vid]!=null)?wallet.delegations[vid]:(vid==='local-validator'?wallet.staked_usdc:0)
+   return Math.max(0,Math.round(d*1e6))
+  }
+  return Math.max(0,Math.round(wallet.usdc_balance*1e6))
+ }:null
+ bindAmount(form,op,stakeLimit)
 
 
  form.onsubmit=e=>{
  e.preventDefault()
  action(e.submitter,async()=>{
  const data=Object.fromEntries(new FormData(form)),micro=toMicro(data.amount_usdc),amount=micro/1e6
- const kind=data.direction||op,fee=op==='send'?1000:0
- const allowed=kind==='unstake'?wallet.staked_usdc:wallet.usdc_balance
+ const kind=data.direction||op,fee=op==='send'?sendFeeMicro:0
+ const selVal=vals.find(v=>v.id===data.validator_id)||vals[0]
+ const allowed=kind==='unstake'?((wallet.delegations&&wallet.delegations[selVal.id]!=null)?wallet.delegations[selVal.id]:wallet.staked_usdc):wallet.usdc_balance
  if(micro+fee>Math.round(allowed*1e6))throw Error('Nedostatečný zůstatek pro tuto operaci.')
  const from=wallet.shielded_address
  const payload={amount_usdc:amount},rows=[['Částka',cash(amount)]]
  let path='wallet/'+kind
  if(op==='send'){
  Object.assign(payload,{recipient:data.recipient,memo:data.memo})
- rows.push(['Příjemce',esc(data.recipient)],['Memo',esc(data.memo||'—')],['Poplatek','0,001 USDC'],['Celkem',cash((micro+fee)/1e6)])
+ rows.push(['Příjemce',esc(data.recipient)],['Memo',esc(data.memo||'—')],['Poplatek',num(fee/1e6,4)+' USDC'],['Celkem',cash((micro+fee)/1e6)])
+ }
+ if(op==='stake'){
+ Object.assign(payload,{validator_id:selVal.id,validator_name:selVal.name})
+ rows.push(['Validátor',esc(selVal.name)],['Komise',num(selVal.commission_pct,2)+' %'],['Šance na epochu',num(selVal.epoch_chance_pct,2)+' %'],['Unbonding','10 epoch (~10 s)'])
  }
  if(op==='bridge'){
  if(/^0x0+$/.test(data.recipient))throw Error('Zadejte platnou nenulovou adresu příjemce.')
@@ -3616,22 +3652,39 @@ function operation(op){
 }
 
 
-// Konfigurace uzlu
+// Konfigurace uzlu + 1-klik Onboarding
+const PROFILES={
+ light:{label:'Light Node (Peněženka & Explorer)',desc:'0 klíčů, ~30 MB RAM, běží okamžitě bez nastavení Arbitra',roles:{build_blocks:false,prove_batches:false,archive_data:false,stateless_verify:false,light_rpc:true},l3:false},
+ archive:{label:'Archivní & RPC uzel',desc:'Šifrovaný archiv + Proof of Storage + veřejný Light Node feed',roles:{build_blocks:false,prove_batches:false,archive_data:true,stateless_verify:false,light_rpc:true},l3:false},
+ validator:{label:'Validátor & L3 Sequencer',desc:'PoS tvorba bloků + L3 settlement na Arbitru + vlastní komise a poplatky',roles:{build_blocks:true,prove_batches:true,archive_data:false,stateless_verify:true,light_rpc:true},l3:true},
+ full:{label:'Kompletní uzel (Vše v jednom)',desc:'Sequencer + Prover & Relayer + Validátor + Archiv + Light RPC (doporučeno)',roles:{build_blocks:true,prove_batches:true,archive_data:true,stateless_verify:true,light_rpc:true},l3:true}
+}
 function settings(){
  if(!setup){view.innerHTML='<div class="card">Načítám konfiguraci…</div>';return}
- const c=setup.config,l=c.l3,available=setup.available_roles,required='type="number" required min="1" step="1"',addr=`required pattern="${address}"`
+ const c=setup.config,l=c.l3,pos=c.pos||{commission_pct:10,min_fee_usdc:0.001},available=setup.available_roles,required='type="number" required min="1" step="1"',addr=`required pattern="${address}"`
+ const curProfile=PROFILES[c.profile]?c.profile:(c.roles?.build_blocks&&c.roles?.archive_data?'full':c.roles?.build_blocks?'validator':c.roles?.archive_data?'archive':'light')
  let step=0,generated=null
- view.innerHTML=`<div class="stack setup"><div class="steps"><span>01 · Klíče</span><span>02 · Role</span><span>03 · Síť a L3</span></div>
+ view.innerHTML=`<div class="stack setup"><div class="steps"><span>01 · Profil</span><span>02 · Klíče a PoS</span><span>03 · Síť a L3</span></div>
  <form id="setupForm" class="card stack" autocomplete="off">
  <section class="stack">
- <h2>Klíče validátora a Arbitra</h2><p>${l.signer_key_set?'Podpisový klíč je uložený. Prázdné pole zachová stávající klíč.':'Vytvořte nové klíče, nebo vložte podpisový klíč účtu Arbitrum Sepolia.'}</p>
- <div class="row"><button id="generate" class="primary" type="button">Vygenerovat klíče</button><button type="button" id="ownKey" hidden>Použít vlastní klíč</button></div>
- <div class="stack" id="generated" hidden>${secret('seed','Seed validátora Ed25519')}${secret('evmKey','Privátní klíč EVM')}<div><small>Adresa EVM</small><div id="evmAddress"></div></div><p class="notice">Zálohujte oba klíče před pokračováním. Ověřte adresu v peněžence, při chybě může server vrátit náhradní adresu.</p></div>
- <div id="import" class="stack tight">${field('key','Privátní klíč EVM','type="password" id="inputKey" placeholder="0x…" pattern="(0x)?[0-9a-fA-F]{64}"')}<div><button type="button" class="tiny" data-reveal="inputKey">Zobrazit</button></div></div>
- <small>Klíče se ukládají na serveru uzlu. Používejte jen důvěryhodné připojení a účet pro testovací síť.</small>
+ <h2>Vyberte profil uzlu</h2><p class="muted">Jedním kliknutím nastavíte role uzlu. Light Node nepotřebuje žádné klíče.</p>
+ ${Object.entries(PROFILES).map(([id,p])=>`<label class="choice"><input type="radio" name="profile" value="${id}" ${curProfile===id?'checked':''}><span><strong>${esc(p.label)}</strong><small>${esc(p.desc)}</small></span><strong>${id==='light'?'0 klíčů':id==='full'?'Vše':'PoS / RPC'}</strong></label>`).join('')}
+ <div id="quickLightWrap" class="stack tight" ${curProfile==='light'?'':'hidden'}>
+  <button type="button" class="primary" id="quickLightBtn">Spustit Light Node okamžitě (bez klíčů)</button>
+ </div>
  </section>
- <section class="stack"><h2>Role uzlu</h2><p class="muted">Vyberte činnosti, které bude uzel vykonávat.</p>
- ${available.map(r=>`<label class="choice"><input name="role" type="checkbox" value="${esc(r.id)}" ${c.roles[r.id]?'checked':''}><span>${esc(roleName(r))}<small>${esc(roles[r.id]?.[1]||r.desc)}</small></span><strong>${esc(rate(statusData.validator_stats?.earnings_by_role?.find(x=>x.id===r.id)||r))}</strong></label>`).join('')}
+ <section class="stack">
+ <h2>PoS ekonomika a role</h2>
+ <div class="fields">
+  ${field('commission_pct','Komise validátoru (0–25 %)','type="number" min="0" max="25" step="0.5" required',pos.commission_pct??10)}
+  ${field('min_fee_usdc','Min. TX poplatek (USDC)','type="number" min="0.0001" max="1" step="0.0001" required',pos.min_fee_usdc??0.001)}
+ </div>
+ <small>Unbonding: 10 epoch (~10 s) · Min. self-bond validátora: 1,00 USDC · 100 % poplatků z reálných TX.</small>
+ <div class="stack tight">${available.map(r=>`<label class="choice"><input name="role" type="checkbox" value="${esc(r.id)}" ${c.roles[r.id]?'checked':''}><span>${esc(roleName(r))}<small>${esc(roles[r.id]?.[1]||r.desc)}</small></span><strong>${esc(rate(statusData.validator_stats?.earnings_by_role?.find(x=>x.id===r.id)||r))}</strong></label>`).join('')}</div>
+ <h2 class="rule">Klíče validátora a Arbitra</h2><p>${l.signer_key_set?'Podpisový klíč je uložený. Prázdné pole zachová stávající klíč.':'Vytvořte nové klíče, nebo vložte podpisový klíč účtu Arbitrum Sepolia.'}</p>
+ <div class="row"><button id="generate" class="primary" type="button">Vygenerovat klíče</button><button type="button" id="ownKey" hidden>Použít vlastní klíč</button></div>
+ <div class="stack" id="generated" hidden>${secret('seed','Seed validátora Ed25519')}${secret('evmKey','Privátní klíč EVM')}<div><small>Adresa EVM</small><div id="evmAddress"></div></div><p class="notice">Zálohujte oba klíče před pokračováním.</p></div>
+ <div id="import" class="stack tight">${field('key','Privátní klíč EVM','type="password" id="inputKey" placeholder="0x…" pattern="(0x)?[0-9a-fA-F]{64}"')}<div><button type="button" class="tiny" data-reveal="inputKey">Zobrazit</button></div></div>
  </section>
  <section class="stack"><h2>Parametry uzlu</h2><div class="fields">
  ${field('node_name','Název uzlu','required maxlength="80"',c.node_name)}
@@ -3650,6 +3703,20 @@ function settings(){
  <div class="between rule"><button type="button" id="back">Zpět</button><button class="primary" id="next">Pokračovat</button></div>
  </form></div>`
  const form=$('setupForm'),f=form.elements,parts=form.querySelectorAll('section')
+ function applyProfile(id){
+  const p=PROFILES[id]||PROFILES.full
+  for(const cb of form.querySelectorAll('[name="role"]'))cb.checked=Boolean(p.roles[cb.value])
+  if(f.enabled)f.enabled.checked=Boolean(p.l3)
+  $('quickLightWrap').hidden=id!=='light'
+ }
+ for(const r of form.querySelectorAll('[name="profile"]'))r.onchange=()=>applyProfile(r.value)
+ $('quickLightBtn').onclick=e=>action(e.currentTarget,async()=>{
+  const payload={node_name:c.node_name||'LeanChain-Light',profile:'light',roles:PROFILES.light.roles,peers:c.peers||[],bloom_mb:256,block_time_ms:50,epoch_blocks:20,l3:{...l,enabled:false}}
+  const result=await api('setup/apply',payload)
+  setup={...setup,...result}
+  location.hash='#explorer'
+  toast('Light Node aktivován!')
+ })
  function update(){
  set('formError','')
  parts.forEach((s,i)=>{s.hidden=i!==step;s.querySelectorAll('input').forEach(el=>el.disabled=s.hidden)})
@@ -3675,15 +3742,19 @@ function settings(){
  })
  form.onsubmit=e=>{
  e.preventDefault();action(e.submitter,async()=>{
+ const prof=[...form.querySelectorAll('[name="profile"]')].find(r=>r.checked)?.value||'full'
+ if(step===0){applyProfile(prof);step=1;update();return}
+ const selected=Object.fromEntries([...form.querySelectorAll('[name="role"]')].map(a=>[a.value,a.checked]))
+ if(step===1){
+  if(!Object.values(selected).some(Boolean))throw Error('Vyberte alespoň jednu roli.')
+  step=2;update();return
+ }
  const key=generated?.evm_private_key||f.key.value.trim()
  if($('generate').disabled)throw Error('Probíhá generování klíčů.')
- if(!key&&!l.signer_key_set&&(!setup.configured||step===2&&f.enabled.checked)){step=0;update();throw Error('Vložte podpisový klíč nebo vygenerujte nové klíče.')}
- const selected=Object.fromEntries([...form.querySelectorAll('[name="role"]')].map(a=>[a.value,a.checked]))
- if(step===1&&!Object.values(selected).some(Boolean))throw Error('Vyberte alespoň jednu roli.')
- if(step<2){step++;update();return}
+ if(f.enabled.checked&&!key&&!l.signer_key_set){step=1;update();throw Error('Pro L3 vypořádání vložte podpisový klíč nebo vygenerujte nové klíče.')}
  if(!f.node_name.value.trim())throw Error('Vyplňte název uzlu.')
  if(!/^https?:\/\/[^\s'"\\]+$/i.test(f.rpc_url.value))throw Error('Zadejte platnou adresu HTTP nebo HTTPS.')
- const payload={node_name:f.node_name.value.trim(),roles:selected,peers:c.peers||[],bloom_mb:+f.bloom_mb.value,block_time_ms:+f.block_time_ms.value,epoch_blocks:+f.epoch_blocks.value,l3:{enabled:f.enabled.checked,rpc_url:f.rpc_url.value,rollup_address:f.rollup_address.value,usdc_address:f.usdc_address.value,settle_every_blocks:+f.settle_every_blocks.value}}
+ const payload={node_name:f.node_name.value.trim(),profile:prof,roles:selected,pos:{commission_pct:+f.commission_pct.value,min_fee_usdc:+f.min_fee_usdc.value},peers:c.peers||[],bloom_mb:+f.bloom_mb.value,block_time_ms:+f.block_time_ms.value,epoch_blocks:+f.epoch_blocks.value,l3:{enabled:f.enabled.checked,rpc_url:f.rpc_url.value,rollup_address:f.rollup_address.value,usdc_address:f.usdc_address.value,settle_every_blocks:+f.settle_every_blocks.value}}
  if(key)payload.l3.signer_key=key.startsWith('0x')?key:'0x'+key
  if(generated)payload.validator_seed=generated.validator_seed
  const result=await api('setup/apply',payload)
@@ -3698,13 +3769,13 @@ function settings(){
 async function pageTick(){
  const g=generation
  if(route==='wallet'){await refreshWallet();return}
- if(!['explorer/txs','explorer/mempool','explorer/settlements'].includes(route))return
+ if(!['explorer/txs','explorer/mempool','explorer/settlements','explorer/nodes'].includes(route))return
  try{
- const ep=route==='explorer/txs'?'txs?limit=25':route==='explorer/settlements'?'settlements':'mempool'
+ const ep=route==='explorer/txs'?'txs?limit=25':route==='explorer/settlements'?'settlements':route==='explorer/nodes'?'validators':'mempool'
  const d=await api(ep)
  if(g!==generation)return
  set('dataIssue','')
- if(route==='explorer/txs')drawTransactions(d.txs);else if(route==='explorer/settlements')drawSettlements(d);else drawPool(d)
+ if(route==='explorer/txs')drawTransactions(d.txs);else if(route==='explorer/settlements')drawSettlements(d);else if(route==='explorer/nodes')drawValidators(d);else drawPool(d)
  }catch(e){if(g===generation)set('dataIssue',e.message)}
 }
 const pages={validator:['Validátor',validator],explorer:['Explorer',()=>blockPage(false)],'explorer/blocks':['Explorer',()=>blockPage(true)],'explorer/txs':['Explorer',transactions],'explorer/nodes':['Explorer',nodes],'explorer/mempool':['Explorer',mempool],'explorer/settlements':['Explorer',settlements],wallet:['Peněženka',walletPage],settings:['Nastavení a role',settings]}
@@ -3818,7 +3889,7 @@ poll(3000,loadSetup)
 poll(500,statusTick)
 poll(200,headersTick)
 poll(500,async()=>{if(route==='explorer/mempool')await pageTick()})
-poll(3500,async()=>{if(['wallet','explorer/txs','explorer/settlements'].includes(route))await pageTick()})
+poll(3500,async()=>{if(['wallet','explorer/txs','explorer/settlements','explorer/nodes'].includes(route))await pageTick()})
 setInterval(drip,50)
 </script>
 </body>

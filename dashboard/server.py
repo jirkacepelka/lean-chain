@@ -208,8 +208,12 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict 
     bt_s = max(0.05, int(node.get("BLOCK_TIME_MS", "50")) / 1000.0)
     chain_age_s = max(60.0, height * bt_s)
     est_24h = round((total_earned / chain_age_s) * 86400.0, 4) if total_earned > 0 else 0.0
+    pos_cfg = cfg.get("pos") or {}
+    min_fee = max(0.0001, float(pos_cfg.get("min_fee_usdc", 0.001)))
+    comm_pct = max(0.0, min(25.0, float(pos_cfg.get("commission_pct", 10.0))))
     return {
-        "consensus_mode": "PoA (1/1 uzel)",
+        "consensus_mode": "Delegated USDC PoS",
+        "commission_pct": comm_pct,
         "uptime_sec": uptime,
         "blocks_produced": height,
         "txs_processed": notes,
@@ -217,7 +221,7 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict 
         "tx_fees_usdc": round(seq_usdc + prover_usdc + val_usdc, 6),
         "storage_rewards_usdc": storage_usdc,
         "est_24h_usdc": est_24h,
-        "fee_per_tx_usdc": 0.001,
+        "fee_per_tx_usdc": min_fee,
         "arb_settled_height": arb.get("l3_height", 0),
         "arb_escrow_usdc": arb.get("escrow_usdc", 0.0),
         "earnings_by_role": [
@@ -231,12 +235,19 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict 
 
 DEFAULT_NODE_CONFIG = {
     "node_name": "LeanChain-L3-Node",
+    "profile": "full",
     "roles": {
         "build_blocks": True,
         "prove_batches": True,
         "archive_data": True,
         "stateless_verify": True,
         "light_rpc": True,
+    },
+    "pos": {
+        "commission_pct": 10.0,
+        "min_fee_usdc": 0.001,
+        "unbonding_epochs": 10,
+        "min_self_bond_usdc": 1.0,
     },
     "block_time_ms": 50,
     "epoch_blocks": 20,
@@ -251,6 +262,66 @@ DEFAULT_NODE_CONFIG = {
         "settle_every_blocks": 200,
     },
 }
+
+
+def get_pos_validators(node: dict, cfg: dict, w: dict, vstats: dict) -> list:
+    pos_cfg = cfg.get("pos") or {}
+    comm = max(0.0, min(25.0, float(pos_cfg.get("commission_pct", 10.0))))
+    min_fee = max(0.0001, float(pos_cfg.get("min_fee_usdc", 0.001)))
+    roles = cfg.get("roles") or {}
+    is_active_val = bool(roles.get("build_blocks", True) or roles.get("stateless_verify", True))
+    delegations = w.get("delegations") or {}
+    local_stake = round(float(delegations.get("local-validator", w.get("staked_usdc", 0.0))), 6)
+    epoch = int(node.get("EPOCH", "0"))
+    vals = [{
+        "id": "local-validator",
+        "name": cfg.get("node_name", "LeanChain-L3-Node"),
+        "status": "Aktivní PoS" if is_active_val else "Light / Pozorovatel",
+        "is_local": True,
+        "commission_pct": round(comm, 2),
+        "min_fee_usdc": round(min_fee, 6),
+        "total_stake_usdc": local_stake,
+        "my_delegation_usdc": local_stake,
+        "epochs_won": epoch if is_active_val else 0,
+        "fees_earned_usdc": round(float(vstats.get("fees_earned_usdc", 0.0)), 6),
+    }]
+    # Include any external peer validators registered in /data/validators.json
+    vp = os.path.join(DATA_DIR, "validators.json")
+    try:
+        if os.path.exists(vp):
+            for ext in json.load(open(vp)):
+                vid = str(ext.get("id", "")).strip()
+                if not vid or vid == "local-validator":
+                    continue
+                my_del = round(float(delegations.get(vid, 0.0)), 6)
+                tot_s = round(max(my_del, float(ext.get("base_stake_usdc", 0.0)) + my_del), 6)
+                vals.append({
+                    "id": vid,
+                    "name": str(ext.get("name", vid)),
+                    "status": str(ext.get("status", "Aktivní PoS")),
+                    "is_local": False,
+                    "commission_pct": round(max(0.0, min(25.0, float(ext.get("commission_pct", 5.0)))), 2),
+                    "min_fee_usdc": round(max(0.0001, float(ext.get("min_fee_usdc", 0.001))), 6),
+                    "total_stake_usdc": tot_s,
+                    "my_delegation_usdc": my_del,
+                    "epochs_won": int(ext.get("epochs_won", 0)),
+                    "fees_earned_usdc": round(float(ext.get("fees_earned_usdc", 0.0)), 6),
+                })
+    except Exception:
+        pass
+    net_stake = sum(v["total_stake_usdc"] for v in vals)
+    est_24h = float(vstats.get("est_24h_usdc", 0.0))
+    for v in vals:
+        if net_stake > 0:
+            v["epoch_chance_pct"] = round((v["total_stake_usdc"] / net_stake) * 100.0, 2)
+        else:
+            v["epoch_chance_pct"] = round(100.0 / len(vals), 2) if vals else 0.0
+        delegator_share = max(0.0, 1.0 - v["commission_pct"] / 100.0)
+        if v["total_stake_usdc"] > 0 and est_24h > 0:
+            v["real_apy_pct"] = round((est_24h * (v["epoch_chance_pct"] / 100.0) * delegator_share * 365.0 / v["total_stake_usdc"]) * 100.0, 2)
+        else:
+            v["real_apy_pct"] = 0.0
+    return vals
 
 
 def load_node_config() -> tuple:
@@ -861,12 +932,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     cctp_wds = list(reversed(json.load(open(wp))))[:15]
             except Exception:
                 pass
+            vals = get_pos_validators(node, cfg, w, vstats)
             self._json({
                 "ok": True,
                 "shielded_address": w["shielded_address"],
                 "viewing_key": w["viewing_key"],
                 "usdc_balance": round(float(w.get("usdc_balance", 0.0)), 6),
                 "staked_usdc": round(float(w.get("staked_usdc", 0.0)), 6),
+                "delegations": w.get("delegations") or ({"local-validator": round(float(w.get("staked_usdc", 0.0)), 6)} if float(w.get("staked_usdc", 0.0)) > 0 else {}),
+                "validators": vals,
+                "min_fee_usdc": vstats.get("fee_per_tx_usdc", 0.001),
                 "pending_rewards_usdc": pending_rew,
                 "apy_est_pct": real_apy,
                 "arb_escrow_usdc": escrow_cap,
@@ -876,6 +951,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "cctp_deposits": cctp_deps,
                 "cctp_withdrawals": cctp_wds,
                 "history": w.get("history", [])[:30],
+            })
+        elif parsed.path == "/api/validators":
+            try:
+                node = parse_kv(tcp_rpc("STATUS"))
+            except Exception:
+                node = {}
+            _, cfg = load_node_config()
+            arb = get_arb_l3_state(cfg)
+            w = load_wallet()
+            vstats = compute_validator_stats(node, cfg, arb, w)
+            vals = get_pos_validators(node, cfg, w, vstats)
+            self._json({
+                "ok": True,
+                "consensus_mode": "Delegated USDC PoS",
+                "total_staked_usdc": round(sum(v["total_stake_usdc"] for v in vals), 6),
+                "epoch": int(node.get("EPOCH", "0")),
+                "unbonding_epochs": int((cfg.get("pos") or {}).get("unbonding_epochs", 10)),
+                "validators": vals,
             })
         elif parsed.path == "/api/settlements":
             try:
@@ -958,11 +1051,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
             _, cur = load_node_config()
             merged = json.loads(json.dumps(cur))
-            for k in ("node_name", "block_time_ms", "epoch_blocks", "bloom_mb", "peers", "validator_seed"):
+            for k in ("node_name", "profile", "block_time_ms", "epoch_blocks", "bloom_mb", "peers", "validator_seed"):
                 if k in body and body[k] != "":
                     merged[k] = body[k]
+            if isinstance(body.get("pos"), dict):
+                pos_m = merged.setdefault("pos", {"commission_pct": 10.0, "min_fee_usdc": 0.001, "unbonding_epochs": 1, "min_self_bond_usdc": 1.0})
+                if "commission_pct" in body["pos"]:
+                    pos_m["commission_pct"] = round(max(0.0, min(25.0, float(body["pos"]["commission_pct"]))), 2)
+                if "min_fee_usdc" in body["pos"]:
+                    pos_m["min_fee_usdc"] = round(max(0.0001, float(body["pos"]["min_fee_usdc"])), 6)
             if isinstance(body.get("roles"), dict):
                 merged.setdefault("roles", {}).update(body["roles"])
+            if merged.get("profile") == "light":
+                merged["roles"] = {"build_blocks": False, "prove_batches": False, "archive_data": False, "stateless_verify": False, "light_rpc": True}
+                merged.setdefault("l3", {})["enabled"] = False
             if isinstance(body.get("l3"), dict):
                 for lk, lv in body["l3"].items():
                     if lk == "signer_key" and not lv:
@@ -1025,13 +1127,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "scope": "single_tx_only",
                 "note": "Tento klíč odemkne výhradně tuto jednu transakci a neprozradí žádný jiný pohyb v peněžence.",
             })
+        elif parsed.path == "/api/validators/config":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            _, cur = load_node_config()
+            pos_m = cur.setdefault("pos", {"commission_pct": 10.0, "min_fee_usdc": 0.001, "unbonding_epochs": 1, "min_self_bond_usdc": 1.0})
+            if "commission_pct" in body:
+                pos_m["commission_pct"] = round(max(0.0, min(25.0, float(body["commission_pct"]))), 2)
+            if "min_fee_usdc" in body:
+                pos_m["min_fee_usdc"] = round(max(0.0001, float(body["min_fee_usdc"])), 6)
+            if body.get("node_name"):
+                cur["node_name"] = str(body["node_name"]).strip()[:80]
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(CONFIG_PATH + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(cur, f, indent=2)
+            os.replace(CONFIG_PATH + ".tmp", CONFIG_PATH)
+            add_event(f"POS FEE UPDATE komise={pos_m['commission_pct']}% min_fee={pos_m['min_fee_usdc']} USDC")
+            self._json({"ok": True, "pos": pos_m, "node_name": cur.get("node_name", "")})
         elif parsed.path == "/api/wallet/send":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
             amt = float(body.get("amount_usdc", 0))
             rec = str(body.get("recipient", "")).strip()
             memo = str(body.get("memo", "")).strip()[:120]
-            fee = 0.001
+            _, cfg = load_node_config()
+            fee = round(max(0.0001, float((cfg.get("pos") or {}).get("min_fee_usdc", 0.001))), 6)
             if amt <= 0 or not rec:
                 return self._json({"ok": False, "error": "Zadej platnou částku USDC a cílovou 0zk adresu."}, 400)
             w = load_wallet()
@@ -1048,14 +1168,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 w["total_fees_collected_usdc"] = round(float(w.get("total_fees_collected_usdc", 0.0)) + fee, 6)
                 entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Black-Box potvrzeno", memo)
                 save_wallet(w)
-                add_event(f"WALLET SEND {amt} USDC -> {rec[:14]}… (blok #{entry['height']})")
-                self._json({"ok": True, "tx_id": entry["tx_id"], "height": entry["height"], "usdc_balance": w["usdc_balance"]})
+                add_event(f"WALLET SEND {amt} USDC (fee {fee}) -> {rec[:14]}… (blok #{entry['height']})")
+                self._json({"ok": True, "tx_id": entry["tx_id"], "height": entry["height"], "usdc_balance": w["usdc_balance"], "fee_usdc": fee})
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)
         elif parsed.path == "/api/wallet/stake":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
             amt = float(body.get("amount_usdc", 0))
+            val_id = str(body.get("validator_id", "local-validator")).strip() or "local-validator"
+            val_name = str(body.get("validator_name", val_id)).strip()[:60]
             w = load_wallet()
             if amt <= 0 or w["usdc_balance"] < amt:
                 return self._json({"ok": False, "error": "Neplatná částka nebo nedostatečný zůstatek USDC."}, 400)
@@ -1063,33 +1185,48 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 resp = tcp_rpc(f"SEND {max(1, int(round(amt * 1_000_000)))}")
                 kv_r = parse_kv(resp)
                 w["usdc_balance"] = round(w["usdc_balance"] - amt, 6)
-                w["staked_usdc"] = round(w["staked_usdc"] + amt, 6)
-                entry = record_blackbox_tx(w, "stake", amt, "PoA/PoS Validátor Bond", int(kv_r.get("HEIGHT", "0")), "Zastakováno", "USDC Validator Bond")
+                dels = w.setdefault("delegations", {})
+                if not dels and float(w.get("staked_usdc", 0.0)) > 0:
+                    dels["local-validator"] = round(float(w["staked_usdc"]), 6)
+                dels[val_id] = round(float(dels.get(val_id, 0.0)) + amt, 6)
+                w["staked_usdc"] = round(sum(float(v) for v in dels.values()), 6)
+                entry = record_blackbox_tx(w, "stake", amt, f"PoS Delegace → {val_name}", int(kv_r.get("HEIGHT", "0")), "Zastakováno (PoS)", f"Delegace k {val_name}")
                 save_wallet(w)
-                add_event(f"STAKING BOND +{amt} USDC (blok #{entry['height']})")
-                self._json({"ok": True, "tx_id": entry["tx_id"], "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"]})
+                add_event(f"POS DELEGATE +{amt} USDC -> {val_name} (blok #{entry['height']})")
+                self._json({"ok": True, "tx_id": entry["tx_id"], "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"], "delegations": dels})
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)
         elif parsed.path == "/api/wallet/unstake":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
             amt = float(body.get("amount_usdc", 0))
+            val_id = str(body.get("validator_id", "local-validator")).strip() or "local-validator"
+            val_name = str(body.get("validator_name", val_id)).strip()[:60]
             w = load_wallet()
-            if amt <= 0 or w["staked_usdc"] < amt:
-                return self._json({"ok": False, "error": "Neplatná částka k odstakování."}, 400)
-            w["staked_usdc"] = round(w["staked_usdc"] - amt, 6)
+            dels = w.setdefault("delegations", {})
+            if not dels and float(w.get("staked_usdc", 0.0)) > 0:
+                dels["local-validator"] = round(float(w["staked_usdc"]), 6)
+            cur_del = round(float(dels.get(val_id, 0.0)), 6)
+            if amt <= 0 or cur_del < amt - 0.000001:
+                return self._json({"ok": False, "error": f"Neplatná částka k odstakování u validátora {val_name}."}, 400)
+            new_del = round(max(0.0, cur_del - amt), 6)
+            if new_del <= 0.000001:
+                dels.pop(val_id, None)
+            else:
+                dels[val_id] = new_del
+            w["staked_usdc"] = round(sum(float(v) for v in dels.values()), 6)
             w["usdc_balance"] = round(w["usdc_balance"] + amt, 6)
             w["history"].insert(0, {
                 "time": time.strftime("%H:%M:%S"),
                 "kind": "unstake",
                 "amount_usdc": amt,
-                "target": "Uvolněno ze stakingu",
+                "target": f"Uvolněno od {val_name}",
                 "height": 0,
-                "status": "Uvolněno",
+                "status": "Uvolněno (10 epoch)",
             })
             save_wallet(w)
-            add_event(f"UNSTAKE -{amt} USDC")
-            self._json({"ok": True, "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"]})
+            add_event(f"POS UNDELEGATE -{amt} USDC <- {val_name}")
+            self._json({"ok": True, "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"], "delegations": dels})
         elif parsed.path == "/api/wallet/claim":
             w = load_wallet()
             try:
