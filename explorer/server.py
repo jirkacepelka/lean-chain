@@ -224,7 +224,7 @@ def poller_loop():
                             "status": "3/4 Validátorů",
                             "time": ts,
                         })
-                    if dh > 0:
+                    if dh > 0 and not recent_hdrs:
                         live_data["activity"].insert(0, {
                             "kind": "block",
                             "height": cur_h,
@@ -247,7 +247,7 @@ def poller_loop():
                 prev_sp = cur_sp
                 prev_ts = now
 
-        time.sleep(0.4)
+        time.sleep(0.2)
 
 
 HTML = """<!DOCTYPE html>
@@ -659,6 +659,37 @@ HTML = """<!DOCTYPE html>
   .feed-row:last-child { border-block-end: 0; }
   .feed-row:hover { background: var(--surface-hover); }
 
+  @keyframes blockSlideIn {
+    0% {
+      opacity: 0;
+      transform: translateY(-10px);
+      background-color: rgba(0, 159, 214, 0.16);
+    }
+    35% {
+      opacity: 1;
+      transform: translateY(0);
+      background-color: rgba(0, 159, 214, 0.08);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+      background-color: transparent;
+    }
+  }
+  @keyframes blockPop {
+    0% { color: var(--cyan); }
+    100% { color: var(--text); }
+  }
+  .feed-row.is-new {
+    animation: blockSlideIn 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .hero-block.pulse {
+    animation: blockPop 260ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .feed-row.is-new, .hero-block.pulse { animation: none; }
+  }
+
   .row-ico {
     inline-size: 36px;
     block-size: 36px;
@@ -991,9 +1022,9 @@ HTML = """<!DOCTYPE html>
     </div>
 
     <div class="stat-card">
-      <div class="stat-label">Celková zásoba $LEAN</div>
+      <div class="stat-label">Zásoba $LEAN &amp; Block Rewards</div>
       <div id="st_supply" class="stat-val mono">190 000</div>
-      <div class="stat-sub"><span>Formálně zachována (0 sorry)</span></div>
+      <div class="stat-sub"><span id="st_econ">Max 21M · 0 sorry</span></div>
     </div>
 
     <div class="stat-card">
@@ -1215,7 +1246,10 @@ function iconSvg(kind) {
   return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>';
 }
 
-function renderFeed() {
+let seenKeys = new Set();
+let lastRenderedHeight = 0;
+
+function renderFeed(forceRebuild = false) {
   const list = document.getElementById('feed');
   if (!latestData) return;
   const items = (latestData.activity || []).filter(item => {
@@ -1232,12 +1266,17 @@ function renderFeed() {
     return;
   }
 
-  list.innerHTML = items.map(it => {
+  const isFirst = seenKeys.size === 0;
+  const nextKeys = new Set();
+  const html = items.map(it => {
+    const key = `${it.kind}:${it.height}:${it.label}`;
+    nextKeys.add(key);
+    const isNew = !isFirst && !forceRebuild && !seenKeys.has(key);
     const shortRoot = it.root && it.root.length > 18 ? `${it.root.slice(0, 12)}…${it.root.slice(-6)}` : (it.root || '-');
     const tagCls = it.kind === 'checkpoint' || (it.status || '').includes('Finalized') ? 'final' : (it.kind === 'block' ? 'cyan' : '');
     const midTop = it.kind === 'block' ? `${fmt(it.txs)} TX · ${fmt(it.fee)} $LEAN` : it.meta;
     return `
-      <li class="feed-row">
+      <li class="feed-row${isNew ? ' is-new' : ''}">
         <div class="row-ico ${it.kind}">${iconSvg(it.kind)}</div>
         <div style="min-inline-size:0">
           <div class="row-title mono">${it.label}</div>
@@ -1253,6 +1292,14 @@ function renderFeed() {
         </div>
       </li>`;
   }).join('');
+
+  // Only mutate DOM when something actually changed so CSS animations finish smoothly
+  const sig = items.map(i => `${i.kind}:${i.height}:${i.status}`).join('|');
+  if (forceRebuild || list.dataset.sig !== sig) {
+    list.dataset.sig = sig;
+    list.innerHTML = html;
+  }
+  seenKeys = nextKeys;
 }
 
 function updateSparkline(arr) {
@@ -1283,7 +1330,13 @@ async function tick() {
 
     document.getElementById('net_dot').className = 'live-dot ' + (a.ok ? 'ok' : 'err');
     document.getElementById('pill_height').textContent = '#' + fmt(h);
-    document.getElementById('hero_height').textContent = fmt(h);
+    const heroEl = document.getElementById('hero_height');
+    if (h !== lastRenderedHeight) {
+      lastRenderedHeight = h;
+      heroEl.textContent = fmt(h);
+      const hb = heroEl.closest('.hero-block');
+      if (hb) { hb.classList.remove('pulse'); void hb.offsetWidth; hb.classList.add('pulse'); }
+    }
     document.getElementById('hero_fin').textContent = '#' + fmt(fin);
     document.getElementById('hero_root').textContent = fullRoot.length > 20 ? `${fullRoot.slice(0, 12)}…${fullRoot.slice(-6)}` : fullRoot;
 
@@ -1294,6 +1347,9 @@ async function tick() {
     document.getElementById('st_txs').textContent = fmt(notes);
     document.getElementById('st_fees').textContent = fmt(notes);
     document.getElementById('st_supply').textContent = fmt(a.SUPPLY || 190000);
+    if (a.MINTED !== undefined) {
+      document.getElementById('st_econ').textContent = `+${a.REWARD || 0}/blok · Minted ${fmt(a.MINTED)} · Burned ${fmt(a.BURNED || 0)}`;
+    }
     document.getElementById('st_disk').textContent = a.DISK_MB || '0.00';
     document.getElementById('st_proofs').textContent = fmt(a.STORAGE_PROOFS || 0);
 
@@ -1317,7 +1373,7 @@ async function tick() {
 }
 
 tick();
-setInterval(tick, 500);
+setInterval(tick, 200);
 </script>
 </body>
 </html>

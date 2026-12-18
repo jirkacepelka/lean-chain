@@ -23,14 +23,19 @@ abbrev NullifierSet := Std.HashMap Hash Unit
       live stateless/archive nodes also run the fixed 16 MiB C Bloom Filter + disk log)
 -/
 structure ChainState where
-  privateSupply   : UInt64 := 0
-  commitmentRoot  : Hash := zeroHash
-  nullifierRoot   : Hash := zeroHash
-  commitmentCount : UInt64 := 0
-  nullifiers      : NullifierSet := {}
-  height          : UInt64 := 0
-  round           : UInt64 := 0
-  lastBlockHash   : Hash := zeroHash
+  privateSupply      : UInt64 := 0
+  storageRewardPool  : UInt64 := 0
+  treasuryBalance    : UInt64 := 0
+  proposerRewardPool : UInt64 := 0
+  totalMinted        : UInt64 := 0
+  totalBurned        : UInt64 := 0
+  commitmentRoot     : Hash := zeroHash
+  nullifierRoot      : Hash := zeroHash
+  commitmentCount    : UInt64 := 0
+  nullifiers         : NullifierSet := {}
+  height             : UInt64 := 0
+  round              : UInt64 := 0
+  lastBlockHash      : Hash := zeroHash
 
 /-- Total validator bonded stake (including slashed stake held in treasury). -/
 def totalValidatorStake (vs : ValidatorSet) : Nat :=
@@ -38,15 +43,72 @@ def totalValidatorStake (vs : ValidatorSet) : Nat :=
 
 /--
   Total `$LEAN` supply across the entire protocol:
-  all private circulating notes + all consensus validator bonds (including treasury).
+  all private circulating notes + protocol reward pools + all consensus validator bonds.
 -/
 def totalSupply (state : ChainState) (vs : ValidatorSet) : Nat :=
-  state.privateSupply.toNat + totalValidatorStake vs
+  state.privateSupply.toNat +
+  state.storageRewardPool.toNat +
+  state.treasuryBalance.toNat +
+  state.proposerRewardPool.toNat +
+  totalValidatorStake vs
 
-/-- Cryptographic BLAKE2b-256 state root committing to the entire black-box state. -/
+/-- Deterministic halving block reward schedule (in `$LEAN`). -/
+def rawBlockReward (cfg : ChainConfig) (nextHeight : UInt64) : Nat :=
+  if cfg.halvingInterval.toNat == 0 || nextHeight.toNat == 0 then
+    0
+  else
+    let halvings := (nextHeight.toNat - 1) / cfg.halvingInterval.toNat
+    if halvings ≥ 64 then 0 else cfg.baseBlockReward.toNat >>> halvings
+
+/-- Effective minted block reward, strictly capped so total supply NEVER exceeds `cfg.maxSupply`. -/
+def effectiveBlockReward (cfg : ChainConfig) (vs : ValidatorSet) (state : ChainState) (nextHeight : UInt64) : Nat :=
+  let cur := totalSupply state vs
+  let raw := rawBlockReward cfg nextHeight
+  if cur ≥ cfg.maxSupply.toNat then 0 else min raw (cfg.maxSupply.toNat - cur)
+
+/-- Sum of all transaction fees in a block. -/
+def totalBlockFees (txs : Array Transaction) : Nat :=
+  txs.foldl (init := 0) fun acc tx =>
+    match tx with
+    | .privateTransfer d => acc + d.fee.toNat
+
+/--
+  Apply deterministic Mainnet Block Rewards & EIP-1559 Fee Burn:
+    - Block reward (capped by `cfg.maxSupply`): 70% Proposer, 20% Storage Pool, 10% Treasury.
+    - Transaction fees: 50% burned (deflationary), 50% to Block Proposer.
+  Formally proved in `Proofs.lean` to satisfy exact monetary conservation and never exceed `maxSupply`.
+-/
+def applyBlockEconomics
+    (cfg : ChainConfig)
+    (vs : ValidatorSet)
+    (state : ChainState)
+    (nextHeight : UInt64)
+    (blockFees : Nat) : ChainState :=
+  let minted := effectiveBlockReward cfg vs state nextHeight
+  let storageShare  := (minted * 20) / 100
+  let treasuryShare := (minted * 10) / 100
+  let proposerShare := minted - storageShare - treasuryShare
+  let feeBurn       := min (blockFees / 2) state.privateSupply.toNat
+  let feeProposer   := min (blockFees - blockFees / 2) (state.privateSupply.toNat - feeBurn)
+  {
+    state with
+    privateSupply      := UInt64.ofNat (state.privateSupply.toNat - feeBurn - feeProposer)
+    storageRewardPool  := UInt64.ofNat (state.storageRewardPool.toNat + storageShare)
+    treasuryBalance    := UInt64.ofNat (state.treasuryBalance.toNat + treasuryShare)
+    proposerRewardPool := UInt64.ofNat (state.proposerRewardPool.toNat + proposerShare + feeProposer)
+    totalMinted        := UInt64.ofNat (state.totalMinted.toNat + minted)
+    totalBurned        := UInt64.ofNat (state.totalBurned.toNat + feeBurn)
+  }
+
+/-- Cryptographic BLAKE2b-256 state root committing to the entire black-box & economic state. -/
 def computeStateRoot (state : ChainState) : Hash :=
-  let b := "LEANCHAIN_BLACKBOX_ROOT_V2".toUTF8
+  let b := "LEANCHAIN_BLACKBOX_ROOT_V3".toUTF8
   let b := Crypto.pushUInt64LE b state.privateSupply
+  let b := Crypto.pushUInt64LE b state.storageRewardPool
+  let b := Crypto.pushUInt64LE b state.treasuryBalance
+  let b := Crypto.pushUInt64LE b state.proposerRewardPool
+  let b := Crypto.pushUInt64LE b state.totalMinted
+  let b := Crypto.pushUInt64LE b state.totalBurned
   let b := b ++ state.commitmentRoot.bytes
   let b := b ++ state.nullifierRoot.bytes
   blake2bHash (Crypto.pushUInt64LE b state.commitmentCount)
@@ -189,7 +251,12 @@ private def encodeChainStateCore (ba : ByteArray) (st : ChainState) : ByteArray 
   let ba := ba ++ st.commitmentRoot.bytes
   let ba := ba ++ st.nullifierRoot.bytes
   let ba := Crypto.pushUInt64LE ba st.commitmentCount
-  Crypto.pushUInt64LE ba st.privateSupply
+  let ba := Crypto.pushUInt64LE ba st.privateSupply
+  let ba := Crypto.pushUInt64LE ba st.storageRewardPool
+  let ba := Crypto.pushUInt64LE ba st.treasuryBalance
+  let ba := Crypto.pushUInt64LE ba st.proposerRewardPool
+  let ba := Crypto.pushUInt64LE ba st.totalMinted
+  Crypto.pushUInt64LE ba st.totalBurned
 
 private def decodeChainStateCore (r : BinReader) : Option (ChainState × BinReader) := do
   let (h, r)   ← r.readUInt64
@@ -199,16 +266,23 @@ private def decodeChainStateCore (r : BinReader) : Option (ChainState × BinRead
   let (nr, r)  ← r.readBytes 32
   let (cc, r)  ← r.readUInt64
   let (ps, r)  ← r.readUInt64
+  let (srp, r) ← r.readUInt64
+  let (tb, r)  ← r.readUInt64
+  let (prp, r) ← r.readUInt64
+  let (tm, r)  ← r.readUInt64
+  let (tbu, r) ← r.readUInt64
   return ({
     height := h, round := rd, lastBlockHash := ⟨lbh⟩,
     commitmentRoot := ⟨cr⟩, nullifierRoot := ⟨nr⟩,
     commitmentCount := cc, privateSupply := ps,
+    storageRewardPool := srp, treasuryBalance := tb,
+    proposerRewardPool := prp, totalMinted := tm, totalBurned := tbu,
     nullifiers := {}
   }, r)
 
-/-- Encode full O(1) node consensus state (~500 bytes) with a 32-byte BLAKE2b-256 integrity checksum. -/
+/-- Encode full O(1) node consensus & economic state (~600 bytes) with a 32-byte BLAKE2b-256 checksum. -/
 def encodePersistedState (ps : PersistedNodeState) : ByteArray := Id.run do
-  let mut ba := "LC_ST_V1".toUTF8
+  let mut ba := "LC_ST_V2".toUTF8
   ba := encodeChainStateCore ba ps.softState
   ba := encodeChainStateCore ba ps.finalizedState
   ba := Crypto.pushUInt64LE ba ps.finalizedHeight
@@ -223,17 +297,35 @@ def encodePersistedState (ps : PersistedNodeState) : ByteArray := Id.run do
   let checksum := blake2bHash ("LEANCHAIN_STATE_SNAP_V1".toUTF8 ++ ba)
   return ba ++ checksum.bytes
 
-/-- Decode and verify BLAKE2b-256 checksum of a persisted state snapshot. -/
+private def decodeChainStateCoreV1 (r : BinReader) : Option (ChainState × BinReader) := do
+  let (h, r)   ← r.readUInt64
+  let (rd, r)  ← r.readUInt64
+  let (lbh, r) ← r.readBytes 32
+  let (cr, r)  ← r.readBytes 32
+  let (nr, r)  ← r.readBytes 32
+  let (cc, r)  ← r.readUInt64
+  let (ps, r)  ← r.readUInt64
+  return ({
+    height := h, round := rd, lastBlockHash := ⟨lbh⟩,
+    commitmentRoot := ⟨cr⟩, nullifierRoot := ⟨nr⟩,
+    commitmentCount := cc, privateSupply := ps,
+    nullifiers := {}
+  }, r)
+
+/-- Decode and verify BLAKE2b-256 checksum of a persisted state snapshot (supports V2 and live migration from V1). -/
 def decodePersistedState (raw : ByteArray) : Option PersistedNodeState := do
   if raw.size < 40 then none
   let payload := raw.extract 0 (raw.size - 32)
   let storedSum := raw.extract (raw.size - 32) raw.size
   let expectedSum := (blake2bHash ("LEANCHAIN_STATE_SNAP_V1".toUTF8 ++ payload)).bytes
   if storedSum != expectedSum then none
-  if payload.extract 0 8 != "LC_ST_V1".toUTF8 then none
+  let magic := payload.extract 0 8
+  let isV2 := magic == "LC_ST_V2".toUTF8
+  let isV1 := magic == "LC_ST_V1".toUTF8
+  if !isV2 && !isV1 then none
   let r : BinReader := { buf := payload, pos := 8 }
-  let (softSt, r) ← decodeChainStateCore r
-  let (finSt, r)  ← decodeChainStateCore r
+  let (softSt, r) ← if isV2 then decodeChainStateCore r else decodeChainStateCoreV1 r
+  let (finSt, r)  ← if isV2 then decodeChainStateCore r else decodeChainStateCoreV1 r
   let (finH, r)   ← r.readUInt64
   let (treas, r)  ← r.readUInt64
   let (vc64, r)   ← r.readUInt64

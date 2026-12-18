@@ -129,14 +129,15 @@ def applyBlock
         match applyTxBatch cfg state block.transactions with
         | .error (idx, err) => .error (.txFailed idx err)
         | .ok postTxState =>
-          if hdr.commitmentRoot != postTxState.commitmentRoot ||
-             hdr.nullifierRoot != postTxState.nullifierRoot then
+          let postEconState := applyBlockEconomics cfg vs postTxState hdr.height (totalBlockFees block.transactions)
+          if hdr.commitmentRoot != postEconState.commitmentRoot ||
+             hdr.nullifierRoot != postEconState.nullifierRoot then
             .error .invalidRoots
-          else if computeStateRoot postTxState != hdr.stateRoot then
+          else if computeStateRoot postEconState != hdr.stateRoot then
             .error .invalidStateRoot
           else
             .ok {
-              postTxState with
+              postEconState with
               height        := hdr.height
               round         := hdr.round
               lastBlockHash := hashBlockHeader hdr
@@ -175,14 +176,15 @@ def applyBlockParallel
         match applyTxCoreBatch cfg state block.transactions with
         | .error (idx, err) => .error (.txFailed idx err)
         | .ok postTxState =>
-          if hdr.commitmentRoot != postTxState.commitmentRoot ||
-             hdr.nullifierRoot != postTxState.nullifierRoot then
+          let postEconState := applyBlockEconomics cfg vs postTxState hdr.height (totalBlockFees block.transactions)
+          if hdr.commitmentRoot != postEconState.commitmentRoot ||
+             hdr.nullifierRoot != postEconState.nullifierRoot then
             .error .invalidRoots
-          else if computeStateRoot postTxState != hdr.stateRoot then
+          else if computeStateRoot postEconState != hdr.stateRoot then
             .error .invalidStateRoot
           else
             .ok {
-              postTxState with
+              postEconState with
               height        := hdr.height
               round         := hdr.round
               lastBlockHash := hashBlockHeader hdr
@@ -210,14 +212,15 @@ def produceBlock
         match applyTxCoreBatch cfg state txs with
         | .error (idx, err) => .error (.txFailed idx err)
         | .ok postTxState =>
-          let root := computeStateRoot postTxState
+          let postEconState := applyBlockEconomics cfg vs postTxState nextHeight (totalBlockFees txs)
+          let root := computeStateRoot postEconState
           let unsignedHdr : BlockHeader := {
             height         := nextHeight
             round          := state.round
             parentHash     := state.lastBlockHash
             stateRoot      := root
-            commitmentRoot := postTxState.commitmentRoot
-            nullifierRoot  := postTxState.nullifierRoot
+            commitmentRoot := postEconState.commitmentRoot
+            nullifierRoot  := postEconState.nullifierRoot
             proposer       := proposer
             timestamp      := timestamp
             proposerSig    := zeroSig
@@ -225,7 +228,7 @@ def produceBlock
           let signedHdr := signBlockHeader unsignedHdr proposerSk
           let blk : Block := { header := signedHdr, transactions := txs }
           let finalState : ChainState := {
-            postTxState with
+            postEconState with
             height        := nextHeight
             round         := state.round
             lastBlockHash := hashBlockHeader signedHdr
@@ -446,6 +449,7 @@ def produceAndApplyStatelessIO
           let _ ← Storage.nfStoreInsert nf.bytes
           nfRoot := blake2bHash ("LEANCHAIN_NF_ACC_V2".toUTF8 ++ nfRoot.bytes ++ nf.bytes)
         curSt := appendNotes { curSt with nullifierRoot := nfRoot } data.outputNotes
+    curSt := applyBlockEconomics cfg vs curSt nextHeight (totalBlockFees txs)
     let root := computeStateRoot curSt
     let unsignedHdr : BlockHeader := {
       height         := nextHeight
@@ -521,6 +525,7 @@ def applyReceivedBlockStatelessIO
           let _ ← Storage.nfStoreInsert nf.bytes
           nfRoot := blake2bHash ("LEANCHAIN_NF_ACC_V2".toUTF8 ++ nfRoot.bytes ++ nf.bytes)
         curSt := appendNotes { curSt with nullifierRoot := nfRoot } data.outputNotes
+    curSt := applyBlockEconomics cfg vs curSt hdr.height (totalBlockFees blk.transactions)
     if hdr.commitmentRoot != curSt.commitmentRoot || hdr.nullifierRoot != curSt.nullifierRoot then
       return .error .invalidRoots
     if computeStateRoot curSt != hdr.stateRoot then

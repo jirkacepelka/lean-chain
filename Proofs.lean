@@ -32,6 +32,60 @@ theorem appendNotes_privateSupply (state : ChainState) (notes : Array EncryptedN
     simp only [List.foldl_cons]
     exact ih _
 
+theorem appendNotes_pools (state : ChainState) (notes : Array EncryptedNote) :
+    (appendNotes state notes).storageRewardPool = state.storageRewardPool ∧
+    (appendNotes state notes).treasuryBalance = state.treasuryBalance ∧
+    (appendNotes state notes).proposerRewardPool = state.proposerRewardPool := by
+  unfold appendNotes
+  rw [← Array.foldl_toList]
+  induction notes.toList generalizing state with
+  | nil => exact ⟨rfl, rfl, rfl⟩
+  | cons n rest ih =>
+    simp only [List.foldl_cons]
+    exact ih _
+
+/--
+  **Mainnet Tokenomics Formal Invariant (Exact Monetary Accounting + Hard Cap):**
+  For every block, `applyBlockEconomics` strictly satisfies:
+    1. `totalSupply next vs + feeBurn = totalSupply state vs + minted` (zero dust, zero leaks)
+    2. `totalSupply next vs ≤ cfg.maxSupply.toNat` (hard supply cap can NEVER be exceeded!)
+-/
+theorem applyBlockEconomics_invariants
+    (cfg : ChainConfig) (vs : ValidatorSet) (state : ChainState)
+    (nextHeight : UInt64) (blockFees : Nat)
+    (hcap : totalSupply state vs ≤ cfg.maxSupply.toNat) :
+    let next := applyBlockEconomics cfg vs state nextHeight blockFees
+    let minted := effectiveBlockReward cfg vs state nextHeight
+    let feeBurn := min (blockFees / 2) state.privateSupply.toNat
+    totalSupply next vs + feeBurn = totalSupply state vs + minted ∧
+    totalSupply next vs ≤ cfg.maxSupply.toNat := by
+  dsimp only [applyBlockEconomics, totalSupply] at hcap ⊢
+  have hmax_lt : cfg.maxSupply.toNat < UInt64.size := cfg.maxSupply.toNat_lt
+  have hminted_le : effectiveBlockReward cfg vs state nextHeight ≤
+      cfg.maxSupply.toNat - (state.privateSupply.toNat + state.storageRewardPool.toNat +
+        state.treasuryBalance.toNat + state.proposerRewardPool.toNat + totalValidatorStake vs) := by
+    unfold effectiveBlockReward totalSupply
+    dsimp only
+    split
+    · omega
+    · exact Nat.min_le_right _ _
+  let minted := effectiveBlockReward cfg vs state nextHeight
+  let sShare := (minted * 20) / 100
+  let tShare := (minted * 10) / 100
+  let pShare := minted - sShare - tShare
+  let feeBurn := min (blockFees / 2) state.privateSupply.toNat
+  let feeProp := min (blockFees - blockFees / 2) (state.privateSupply.toNat - feeBurn)
+  have hst_le : sShare + tShare ≤ minted := by omega
+  have hps_lt : state.privateSupply.toNat - feeBurn - feeProp < UInt64.size := by omega
+  have hsr_lt : state.storageRewardPool.toNat + sShare < UInt64.size := by omega
+  have htb_lt : state.treasuryBalance.toNat + tShare < UInt64.size := by omega
+  have hpr_lt : state.proposerRewardPool.toNat + pShare + feeProp < UInt64.size := by omega
+  rw [UInt64.toNat_ofNat_of_lt' hps_lt,
+      UInt64.toNat_ofNat_of_lt' hsr_lt,
+      UInt64.toNat_ofNat_of_lt' htb_lt,
+      UInt64.toNat_ofNat_of_lt' hpr_lt]
+  constructor <;> omega
+
 theorem appendNotes_nullifiers (state : ChainState) (notes : Array EncryptedNote) :
     (appendNotes state notes).nullifiers = state.nullifiers := by
   unfold appendNotes
@@ -84,7 +138,8 @@ theorem applyTxCore_preserves_supply
         injection h with hs'
         subst hs'
         unfold totalSupply
-        rw [appendNotes_privateSupply]
+        have ⟨h1, h2, h3⟩ := appendNotes_pools { state with nullifiers := pair.1, nullifierRoot := pair.2 } data.outputNotes
+        rw [appendNotes_privateSupply, h1, h2, h3]
     · cases h
 
 theorem applyTx_preserves_supply
@@ -144,10 +199,11 @@ theorem applyTxCoreBatch_preserves_supply
     totalSupply state' vs = totalSupply state vs :=
   applyTxCoreList_preserves_supply cfg vs txs.toList 0 state state' h
 
-theorem applyBlock_preserves_supply
+theorem applyBlock_respects_maxSupply
     (cfg : ChainConfig) (vs : ValidatorSet) (state state' : ChainState) (block : Block)
+    (hcap : totalSupply state vs ≤ cfg.maxSupply.toNat)
     (h : applyBlock cfg vs state block = .ok state') :
-    totalSupply state' vs = totalSupply state vs := by
+    totalSupply state' vs ≤ cfg.maxSupply.toNat := by
   dsimp only [applyBlock] at h
   split at h; · cases h
   split at h; · cases h
@@ -163,13 +219,16 @@ theorem applyBlock_preserves_supply
     split at h; · cases h
     injection h with hs'
     subst hs'
-    exact applyTxBatch_preserves_supply cfg vs state postTx block.transactions hbatch
+    have htx := applyTxBatch_preserves_supply cfg vs state postTx block.transactions hbatch
+    have hcap' : totalSupply postTx vs ≤ cfg.maxSupply.toNat := by omega
+    exact (applyBlockEconomics_invariants cfg vs postTx block.header.height (totalBlockFees block.transactions) hcap').2
 
-theorem applyBlockParallel_preserves_supply
+theorem applyBlockParallel_respects_maxSupply
     (cfg : ChainConfig) (vs : ValidatorSet) (state state' : ChainState)
     (block : Block) (numWorkers : Nat)
+    (hcap : totalSupply state vs ≤ cfg.maxSupply.toNat)
     (h : applyBlockParallel cfg vs state block numWorkers = .ok state') :
-    totalSupply state' vs = totalSupply state vs := by
+    totalSupply state' vs ≤ cfg.maxSupply.toNat := by
   dsimp only [applyBlockParallel] at h
   split at h; · cases h
   split at h; · cases h
@@ -186,13 +245,16 @@ theorem applyBlockParallel_preserves_supply
     split at h; · cases h
     injection h with hs'
     subst hs'
-    exact applyTxCoreBatch_preserves_supply cfg vs state postTx block.transactions hbatch
+    have htx := applyTxCoreBatch_preserves_supply cfg vs state postTx block.transactions hbatch
+    have hcap' : totalSupply postTx vs ≤ cfg.maxSupply.toNat := by omega
+    exact (applyBlockEconomics_invariants cfg vs postTx block.header.height (totalBlockFees block.transactions) hcap').2
 
-theorem produceBlock_preserves_supply
+theorem produceBlock_respects_maxSupply
     (cfg : ChainConfig) (vs : ValidatorSet) (state state' : ChainState)
     (txs : Array Transaction) (ts : UInt64) (sk : ByteArray) (w : Nat) (blk : Block)
+    (hcap : totalSupply state vs ≤ cfg.maxSupply.toNat)
     (h : produceBlock cfg vs state txs ts sk w = .ok (blk, state')) :
-    totalSupply state' vs = totalSupply state vs := by
+    totalSupply state' vs ≤ cfg.maxSupply.toNat := by
   dsimp only [produceBlock] at h
   split at h; · cases h
   split at h; · cases h
@@ -204,7 +266,9 @@ theorem produceBlock_preserves_supply
     injection h with hpair
     have hs' := (Prod.mk.inj hpair).2
     subst hs'
-    exact applyTxCoreBatch_preserves_supply cfg vs state postTx txs hbatch
+    have htx := applyTxCoreBatch_preserves_supply cfg vs state postTx txs hbatch
+    have hcap' : totalSupply postTx vs ≤ cfg.maxSupply.toNat := by omega
+    exact (applyBlockEconomics_invariants cfg vs postTx (state.height + 1) (totalBlockFees txs) hcap').2
 
 /--
   **Fraud-Proof Revert & Slashing Supply Conservation:**

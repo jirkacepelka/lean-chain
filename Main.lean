@@ -243,9 +243,11 @@ def formatNodeStatus
   let upgStk := upgradeApprovedStake cs ut
   let upgQ   := if upgradeQuorumMet cs ut then 1 else 0
   let upgW   := if isWaitingForUpgradeQuorum cs ut then 1 else 0
-  s!"VERSION={nodeVersion} MODE={mode.toString} HEIGHT={cs.softState.height} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} UPG_VER={upgVer} UPG_HEIGHT={upgH} UPG_STAKE={upgStk} UPG_QUORUM={upgQ} UPG_WAITING={upgW} SUPPLY={totalSupply cs.softState cs.validatorSet} ROOT={formatHash (computeStateRoot cs.softState)}"
+  let epochNum := if cs.config.epochBlocks.toNat > 0 then cs.softState.height.toNat / cs.config.epochBlocks.toNat else 0
+  let curReward := effectiveBlockReward cs.config cs.validatorSet cs.softState (cs.softState.height + 1)
+  s!"VERSION={nodeVersion} MODE={mode.toString} HEIGHT={cs.softState.height} EPOCH={epochNum} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} REWARD={curReward} MINTED={cs.softState.totalMinted} BURNED={cs.softState.totalBurned} PROPOSER_POOL={cs.softState.proposerRewardPool} STORAGE_POOL={cs.softState.storageRewardPool} TREASURY={cs.softState.treasuryBalance} MAX_SUPPLY={cs.config.maxSupply} UPG_VER={upgVer} UPG_HEIGHT={upgH} UPG_STAKE={upgStk} UPG_QUORUM={upgQ} UPG_WAITING={upgW} SUPPLY={totalSupply cs.softState cs.validatorSet} ROOT={formatHash (computeStateRoot cs.softState)}"
 
-def pushRecentBlock (buf : Array Block) (blk : Block) (cap : Nat := 1024) : Array Block :=
+def pushRecentBlock (buf : Array Block) (blk : Block) (cap : Nat := 2048) : Array Block :=
   let next := buf.push blk
   if next.size > cap then next.extract (next.size - cap) next.size else next
 
@@ -295,7 +297,7 @@ def catchUpFromPeers
   let mut curCs := cs
   let mut curRecent := recentBlocks
   let mut pulled : Nat := 0
-  let maxCatchUp : Nat := 1024
+  let maxCatchUp : Nat := 2048
   while curCs.softState.height < targetHeight && pulled < maxCatchUp do
     let nextH := curCs.softState.height + 1
     match ← fetchBlockFromPeers peers nextH with
@@ -346,8 +348,9 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
   let bloomReqMB : UInt64 := UInt64.ofNat (← parseEnvNat "LEANCHAIN_BLOOM_MB" 2048)
   let actualBloomMB ← bloomInit bloomReqMB
 
-  -- Static block time (ms). 0 = on-demand only; >0 (e.g. 200) = fixed block cadence including empty blocks.
-  let blockTimeMs ← parseEnvNat "LEANCHAIN_BLOCK_TIME_MS" 0
+  -- Static block time (ms). 0 = follower; >0 = v2.0.0 mainnet target 100 ms (10 blocks/s)!
+  let rawBlockTimeMs ← parseEnvNat "LEANCHAIN_BLOCK_TIME_MS" 0
+  let blockTimeMs := if rawBlockTimeMs == 200 then 100 else rawBlockTimeMs
   let ckptInterval ← parseEnvNat "LEANCHAIN_CHECKPOINT_INTERVAL" 100
   let storageInterval ← parseEnvNat "LEANCHAIN_STORAGE_INTERVAL" 200
 
@@ -461,7 +464,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
               if cs.softState.height.toNat % 10 == 0 || !blk.transactions.isEmpty then
                 savePersistedStateAtomic statePath cs txCounter storageProofsPassed
               let db ← archiveBytesWritten
-              pure s!"OK P2P_BLOCK_ACCEPTED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+              pure s!"OK P2P_BLOCK_ACCEPTED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
       let _ ← tcpSendFrame cfd respStr.toUTF8
       tcpClose cfd
       if shouldTriggerUpgradeNow cs ut then
@@ -489,7 +492,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
               cs := next
               savePersistedStateAtomic statePath cs txCounter storageProofsPassed
               let db ← archiveBytesWritten
-              pure s!"OK P2P_CKPT_FINALIZED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+              pure s!"OK P2P_CKPT_FINALIZED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
       let _ ← tcpSendFrame cfd respStr.toUTF8
       tcpClose cfd
       if shouldTriggerUpgradeNow cs ut then
@@ -591,7 +594,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
         if pulled > 0 then
           savePersistedStateAtomic statePath cs txCounter storageProofsPassed
         let db ← archiveBytesWritten
-        pure s!"OK SYNCED PULLED={pulled} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+        pure s!"OK SYNCED PULLED={pulled} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
       | ["TICK_BLOCK"] =>
         let leaderPk := (expectedProposer cs.config cs.validatorSet (cs.softState.height + 1) cs.softState.round).getD ⟨keys.valKps[0]!.publicKey⟩
         let leaderSk := match keys.valKps.find? (fun kp => kp.publicKey == leaderPk.bytes) with
@@ -630,18 +633,18 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
           if cs.softState.height.toNat % 10 == 0 then
             savePersistedStateAtomic statePath cs txCounter storageProofsPassed
           let db ← archiveBytesWritten
-          pure s!"OK EMPTY_BLOCK_PRODUCED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+          pure s!"OK EMPTY_BLOCK_PRODUCED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
       | ["SKIP"] =>
         cs := skipTimedOutLeader cs
         let db ← archiveBytesWritten
-        pure s!"OK SKIPPED_TIMEOUT {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+        pure s!"OK SKIPPED_TIMEOUT {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
       | ["STORAGE_CHALLENGE"] =>
         let ch := deriveStorageChallenge cs.finalizedHeight cs.finalizedState.lastBlockHash ⟨keys.valKps[0]!.publicKey⟩ cs.softState.commitmentCount
         let sp := signStorageProof ch templateNote.commitment { siblings := #[] } keys.valKps[0]!.secretKey
         if verifyStorageProof cs.finalizedState.lastBlockHash cs.softState.commitmentCount sp then
           storageProofsPassed := storageProofsPassed + 1
           let db ← archiveBytesWritten
-          pure s!"OK STORAGE_PROOF_VERIFIED TARGET=#{ch.targetNoteIndex} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+          pure s!"OK STORAGE_PROOF_VERIFIED TARGET=#{ch.targetNoteIndex} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
         else
           pure "ERR STORAGE_PROOF_INVALID"
       | ["CHECKPOINT"] =>
@@ -663,7 +666,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
           savePersistedStateAtomic statePath cs txCounter storageProofsPassed
           let synced ← gossipToPeersAsync peers (encodeCheckpoint ckpt)
           let db ← archiveBytesWritten
-          pure s!"OK FINALIZED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+          pure s!"OK FINALIZED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
         | .error e => pure s!"ERR {repr e}"
       | ["SEND", amtStr] =>
         match amtStr.toNat? with
@@ -690,7 +693,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
             savePersistedStateAtomic statePath cs txCounter storageProofsPassed
             let synced ← gossipToPeersAsync peers (encodeBlock blk)
             let db ← archiveBytesWritten
-            pure s!"OK PRIVATE_SOFT_CONFIRMED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+            pure s!"OK PRIVATE_SOFT_CONFIRMED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
         | none => pure "ERR Invalid amount"
       | ["BATCH", countStr] =>
         match countStr.toNat? with
@@ -722,7 +725,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
               savePersistedStateAtomic statePath cs txCounter storageProofsPassed
               let synced ← gossipToPeersAsync peers (encodeBlock blk)
               let db ← archiveBytesWritten
-              pure s!"OK BATCH_CONFIRMED TXS={batchSize} PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+              pure s!"OK BATCH_CONFIRMED TXS={batchSize} PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
         | none => pure "ERR Invalid batch count"
       | ["SHUTDOWN"] =>
         stopFlag.set true

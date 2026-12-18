@@ -12,13 +12,13 @@ services:
     environment:
       - LEANCHAIN_MODE=archive
       - LEANCHAIN_BLOOM_MB=2048
-      - LEANCHAIN_BLOCK_TIME_MS=200
+      - LEANCHAIN_BLOCK_TIME_MS=100
       - LEANCHAIN_CHECKPOINT_INTERVAL=100
       - LEANCHAIN_STORAGE_INTERVAL=200
       - LEANCHAIN_ARCHIVE_FILE=/data/archive.bin
       - LEANCHAIN_NF_FILE=/data/nullifiers.bin
       - LEANCHAIN_STATE_FILE=/data/state.bin
-      - LEANCHAIN_VERSION=v1.0.0
+      - LEANCHAIN_VERSION=v2.0.0
       - LEANCHAIN_VALIDATOR_INDICES=0,1
       - LEANCHAIN_GITHUB_REPO=jirkacepelka/lean-chain
       - LEANCHAIN_PEERS=192.168.0.98:19002
@@ -54,7 +54,7 @@ services:
       - LEANCHAIN_BLOCK_TIME_MS=0
       - LEANCHAIN_NF_FILE=/data/nullifiers.bin
       - LEANCHAIN_STATE_FILE=/data/state.bin
-      - LEANCHAIN_VERSION=v1.0.0
+      - LEANCHAIN_VERSION=v2.0.0
       - LEANCHAIN_VALIDATOR_INDICES=2,3
       - LEANCHAIN_GITHUB_REPO=jirkacepelka/lean-chain
       - LEANCHAIN_PEERS=192.168.0.98:19001
