@@ -249,12 +249,44 @@ def catchUpFromPeers
         pulled := pulled + 1
   return (curCs, curRecent, pulled)
 
+def savePersistedStateAtomic
+    (statePath : String)
+    (cs : ConsensusState)
+    (txCounter : UInt64)
+    (storageProofsPassed : UInt64) : IO Unit := do
+  let snap : PersistedNodeState := {
+    softState := cs.softState,
+    finalizedState := cs.finalizedState,
+    finalizedHeight := cs.finalizedHeight,
+    validatorSet := cs.validatorSet,
+    txCounter := txCounter,
+    storageProofsPassed := storageProofsPassed
+  }
+  let raw := encodePersistedState snap
+  let tmpPath := System.FilePath.mk s!"{statePath}.tmp"
+  let dstPath := System.FilePath.mk statePath
+  try
+    IO.FS.writeBinFile tmpPath raw
+    IO.FS.rename tmpPath dstPath
+  catch _ =>
+    pure ()
+
+def loadPersistedState (statePath : String) : IO (Option PersistedNodeState) := do
+  let p := System.FilePath.mk statePath
+  if !(← p.pathExists) then
+    return none
+  try
+    let raw ← IO.FS.readBinFile p
+    return decodePersistedState raw
+  catch _ =>
+    return none
+
 def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : String) : IO UInt32 := do
   sodiumInit
   let bloomReqMB : UInt64 := UInt64.ofNat (← parseEnvNat "LEANCHAIN_BLOOM_MB" 2048)
   let actualBloomMB ← bloomInit bloomReqMB
 
-  -- Static block time (ms). 0 = on-demand only; >0 (e.g. 1000) = fixed block cadence including empty blocks.
+  -- Static block time (ms). 0 = on-demand only; >0 (e.g. 200) = fixed block cadence including empty blocks.
   let blockTimeMs ← parseEnvNat "LEANCHAIN_BLOCK_TIME_MS" 0
   let ckptInterval ← parseEnvNat "LEANCHAIN_CHECKPOINT_INTERVAL" 100
   let storageInterval ← parseEnvNat "LEANCHAIN_STORAGE_INTERVAL" 200
@@ -264,6 +296,11 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
     | some p => p
     | none => s!"{archivePath}.nf"
   let nfOk ← nfStoreOpen nfPath
+
+  -- Persistent consensus state snapshot path (enables zero-reset rolling upgrades!)
+  let statePath := match (← IO.getEnv "LEANCHAIN_STATE_FILE") with
+    | some p => p
+    | none => s!"{archivePath}.state"
 
   let peers : Array (String × UInt16) := match (← IO.getEnv "LEANCHAIN_PEERS") with
     | some s => parsePeers s
@@ -275,6 +312,19 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
   let mut recentBlocks : Array Block := #[]
   let mut txCounter : UInt64 := 1
   let mut storageProofsPassed : UInt64 := 0
+  let mut resumedFromDisk : Bool := false
+
+  if let some snap ← loadPersistedState statePath then
+    cs := {
+      cs0 with
+      validatorSet := snap.validatorSet,
+      softState := snap.softState,
+      finalizedState := snap.finalizedState,
+      finalizedHeight := snap.finalizedHeight
+    }
+    txCounter := snap.txCounter
+    storageProofsPassed := snap.storageProofsPassed
+    resumedFromDisk := true
 
   let archiveFd ← match mode with
     | .archive => archiveOpen archivePath
@@ -287,11 +337,19 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
 
   let disk0 ← archiveBytesWritten
   IO.println s!"LeanChain P2P {mode.toString} Node listening on {host}:{port}"
-  IO.println s!"  Bloom: {actualBloomMB} MiB | Exact Disk Nullifier Store: {nfOk} ({nfPath}) | Peers: {peers.size} | Static Block Time: {blockTimeMs} ms"
+  IO.println s!"  Bloom: {actualBloomMB} MiB | Exact Disk Nullifiers: {nfOk} ({nfPath}) | State Snapshot: {if resumedFromDisk then s!"RESUMED (#{cs.softState.height})" else "GENESIS"} ({statePath})"
+  IO.println s!"  Peers: {peers.size} | Static Block Time: {blockTimeMs} ms | Epoch: {cs.config.epochBlocks} blocks"
   IO.println s!"  {formatNodeStatus mode cs disk0 peers.size storageProofsPassed blockTimeMs}"
   (← IO.getStdout).flush
 
   let (templateNote, _) ← mkEncryptedNote keys.bobVk.publicKey 10 "Private P2P transfer"
+
+  -- Auto-catch-up from peers right after boot (seamless rolling upgrades!)
+  if !peers.isEmpty then
+    let _ ← IO.asTask (prio := .default) do
+      IO.sleep 600
+      let _ ← tcpRequest "127.0.0.1" port "SYNC".toUTF8
+      pure ()
 
   -- Spawn dedicated static block-time ticker if LEANCHAIN_BLOCK_TIME_MS > 0
   let stopFlag ← IO.mkRef false
@@ -325,6 +383,8 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
             | .ok nextSoft =>
               cs := { cs with softState := nextSoft }
               recentBlocks := pushRecentBlock recentBlocks blk
+              if cs.softState.height.toNat % 10 == 0 || !blk.transactions.isEmpty then
+                savePersistedStateAtomic statePath cs txCounter storageProofsPassed
               let db ← archiveBytesWritten
               pure s!"OK P2P_BLOCK_ACCEPTED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
       let _ ← tcpSendFrame cfd respStr.toUTF8
@@ -343,6 +403,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
             | .error e => pure s!"ERR P2P_CKPT_REJECTED {repr e}"
             | .ok next =>
               cs := next
+              savePersistedStateAtomic statePath cs txCounter storageProofsPassed
               let db ← archiveBytesWritten
               pure s!"OK P2P_CKPT_FINALIZED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
       let _ ← tcpSendFrame cfd respStr.toUTF8
@@ -387,6 +448,8 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
         let (syncedCs, syncedRecent, pulled) ← catchUpFromPeers peers cs recentBlocks maxPeerH archiveFd
         cs := syncedCs
         recentBlocks := syncedRecent
+        if pulled > 0 then
+          savePersistedStateAtomic statePath cs txCounter storageProofsPassed
         let db ← archiveBytesWritten
         pure s!"OK SYNCED PULLED={pulled} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
       | ["TICK_BLOCK"] =>
@@ -424,6 +487,8 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
             let sp := signStorageProof ch templateNote.commitment { siblings := #[] } keys.valKps[0]!.secretKey
             if verifyStorageProof cs.finalizedState.lastBlockHash cs.softState.commitmentCount sp then
               storageProofsPassed := storageProofsPassed + 1
+          if cs.softState.height.toNat % 10 == 0 then
+            savePersistedStateAtomic statePath cs txCounter storageProofsPassed
           let db ← archiveBytesWritten
           pure s!"OK EMPTY_BLOCK_PRODUCED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
       | ["SKIP"] =>
@@ -455,6 +520,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
         match finalizeCheckpoint cs ckpt with
         | .ok next =>
           cs := next
+          savePersistedStateAtomic statePath cs txCounter storageProofsPassed
           let synced ← gossipToPeersAsync peers (encodeCheckpoint ckpt)
           let db ← archiveBytesWritten
           pure s!"OK FINALIZED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
@@ -481,6 +547,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
           | .ok (blk, nextSoft) =>
             cs := { cs with softState := nextSoft }
             recentBlocks := pushRecentBlock recentBlocks blk
+            savePersistedStateAtomic statePath cs txCounter storageProofsPassed
             let synced ← gossipToPeersAsync peers (encodeBlock blk)
             let db ← archiveBytesWritten
             pure s!"OK PRIVATE_SOFT_CONFIRMED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
@@ -512,12 +579,14 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
             | .ok (blk, nextSoft) =>
               cs := { cs with softState := nextSoft }
               recentBlocks := pushRecentBlock recentBlocks blk
+              savePersistedStateAtomic statePath cs txCounter storageProofsPassed
               let synced ← gossipToPeersAsync peers (encodeBlock blk)
               let db ← archiveBytesWritten
               pure s!"OK BATCH_CONFIRMED TXS={batchSize} PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
         | none => pure "ERR Invalid batch count"
       | ["SHUTDOWN"] =>
         stopFlag.set true
+        savePersistedStateAtomic statePath cs txCounter storageProofsPassed
         let _ ← tcpSendFrame cfd "OK SHUTTING_DOWN".toUTF8
         tcpClose cfd
         break

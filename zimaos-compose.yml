@@ -17,6 +17,7 @@ services:
       - LEANCHAIN_STORAGE_INTERVAL=200
       - LEANCHAIN_ARCHIVE_FILE=/data/archive.bin
       - LEANCHAIN_NF_FILE=/data/nullifiers.bin
+      - LEANCHAIN_STATE_FILE=/data/state.bin
       - LEANCHAIN_PEERS=192.168.0.98:19002
       - LEANCHAIN_NODE_HOST=127.0.0.1
       - LEANCHAIN_NODE_PORT=9001
@@ -49,6 +50,7 @@ services:
       - LEANCHAIN_BLOOM_MB=2048
       - LEANCHAIN_BLOCK_TIME_MS=0
       - LEANCHAIN_NF_FILE=/data/nullifiers.bin
+      - LEANCHAIN_STATE_FILE=/data/state.bin
       - LEANCHAIN_PEERS=192.168.0.98:19001
       - LEANCHAIN_NODE_HOST=127.0.0.1
       - LEANCHAIN_NODE_PORT=9001

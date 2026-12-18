@@ -172,4 +172,88 @@ def scanPrivateNotes
     | none => pure ()
   return found
 
+/-! ### Persistent Node State Snapshot Codec (Rolling Zero-Reset Upgrades) -/
+
+structure PersistedNodeState where
+  softState           : ChainState
+  finalizedState      : ChainState
+  finalizedHeight     : UInt64
+  validatorSet        : ValidatorSet
+  txCounter           : UInt64
+  storageProofsPassed : UInt64
+
+private def encodeChainStateCore (ba : ByteArray) (st : ChainState) : ByteArray :=
+  let ba := Crypto.pushUInt64LE ba st.height
+  let ba := Crypto.pushUInt64LE ba st.round
+  let ba := ba ++ st.lastBlockHash.bytes
+  let ba := ba ++ st.commitmentRoot.bytes
+  let ba := ba ++ st.nullifierRoot.bytes
+  let ba := Crypto.pushUInt64LE ba st.commitmentCount
+  Crypto.pushUInt64LE ba st.privateSupply
+
+private def decodeChainStateCore (r : BinReader) : Option (ChainState × BinReader) := do
+  let (h, r)   ← r.readUInt64
+  let (rd, r)  ← r.readUInt64
+  let (lbh, r) ← r.readBytes 32
+  let (cr, r)  ← r.readBytes 32
+  let (nr, r)  ← r.readBytes 32
+  let (cc, r)  ← r.readUInt64
+  let (ps, r)  ← r.readUInt64
+  return ({
+    height := h, round := rd, lastBlockHash := ⟨lbh⟩,
+    commitmentRoot := ⟨cr⟩, nullifierRoot := ⟨nr⟩,
+    commitmentCount := cc, privateSupply := ps,
+    nullifiers := {}
+  }, r)
+
+/-- Encode full O(1) node consensus state (~500 bytes) with a 32-byte BLAKE2b-256 integrity checksum. -/
+def encodePersistedState (ps : PersistedNodeState) : ByteArray := Id.run do
+  let mut ba := "LC_ST_V1".toUTF8
+  ba := encodeChainStateCore ba ps.softState
+  ba := encodeChainStateCore ba ps.finalizedState
+  ba := Crypto.pushUInt64LE ba ps.finalizedHeight
+  ba := Crypto.pushUInt64LE ba ps.validatorSet.treasuryStake
+  ba := Crypto.pushUInt64LE ba (UInt64.ofNat ps.validatorSet.validators.size)
+  for v in ps.validatorSet.validators do
+    ba := ba ++ v.pubKey.bytes
+    ba := Crypto.pushUInt64LE ba v.stake
+    ba := Crypto.pushUInt64LE ba (if v.active then 1 else 0)
+  ba := Crypto.pushUInt64LE ba ps.txCounter
+  ba := Crypto.pushUInt64LE ba ps.storageProofsPassed
+  let checksum := blake2bHash ("LEANCHAIN_STATE_SNAP_V1".toUTF8 ++ ba)
+  return ba ++ checksum.bytes
+
+/-- Decode and verify BLAKE2b-256 checksum of a persisted state snapshot. -/
+def decodePersistedState (raw : ByteArray) : Option PersistedNodeState := do
+  if raw.size < 40 then none
+  let payload := raw.extract 0 (raw.size - 32)
+  let storedSum := raw.extract (raw.size - 32) raw.size
+  let expectedSum := (blake2bHash ("LEANCHAIN_STATE_SNAP_V1".toUTF8 ++ payload)).bytes
+  if storedSum != expectedSum then none
+  if payload.extract 0 8 != "LC_ST_V1".toUTF8 then none
+  let r : BinReader := { buf := payload, pos := 8 }
+  let (softSt, r) ← decodeChainStateCore r
+  let (finSt, r)  ← decodeChainStateCore r
+  let (finH, r)   ← r.readUInt64
+  let (treas, r)  ← r.readUInt64
+  let (vc64, r)   ← r.readUInt64
+  let mut cur := r
+  let mut vals : Array ValidatorInfo := Array.mkEmpty vc64.toNat
+  for _ in [0:vc64.toNat] do
+    let (pk, r1)  ← cur.readBytes 32
+    let (stk, r2) ← r1.readUInt64
+    let (act, r3) ← r2.readUInt64
+    cur := r3
+    vals := vals.push { pubKey := ⟨pk⟩, stake := stk, active := act != 0 }
+  let (txc, cur1) ← cur.readUInt64
+  let (spp, _)    ← cur1.readUInt64
+  return {
+    softState := softSt,
+    finalizedState := finSt,
+    finalizedHeight := finH,
+    validatorSet := { validators := vals, treasuryStake := treas },
+    txCounter := txc,
+    storageProofsPassed := spp
+  }
+
 end LeanChain
