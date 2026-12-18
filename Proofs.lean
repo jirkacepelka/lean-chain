@@ -345,16 +345,16 @@ theorem skipTimedOutLeader_no_slashing (cs : ConsensusState) :
 /-! ### 6. Light Node BFT Monotonicity & Quorum Safety -/
 
 /--
-  **Theorem 5 (Light Node BFT Quorum & Monotonic Finality):**
+  **Theorem 5 (Light Node PoS Stake-Weighted BFT Quorum & Monotonic Finality):**
   Any accepted Light Node checkpoint strictly advances `finalizedHeight` AND
-  is backed by at least `requiredQuorum` (>2/3) valid Ed25519 validator signatures.
+  is backed by >2/3 of total active bonded `$LEAN` stake via valid Ed25519 signatures.
 -/
 theorem applyLightCheckpoint_safe
     (lc lc' : LightClientState) (ckpt : BftCheckpoint)
     (h : applyLightCheckpoint lc ckpt = .ok lc') :
     lc.finalizedHeight < lc'.finalizedHeight ∧
-    requiredQuorum (activeValidators lc.validatorSet).size ≤
-      countValidCheckpointVotes lc.validatorSet ckpt := by
+    requiredStakeQuorum (activeTotalStake lc.validatorSet 1) ≤
+      countValidCheckpointStake lc.validatorSet ckpt 1 := by
   dsimp only [applyLightCheckpoint] at h
   split at h; · cases h
   split at h; · cases h

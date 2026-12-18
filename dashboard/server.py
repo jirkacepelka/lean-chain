@@ -168,7 +168,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="card">
       <div class="label">Výška bloku / BFT Finalita</div>
       <div class="val"><span id="height">-</span> <span style="color:var(--green);font-size:1rem;">(Fin: #<span id="finalized">-</span>)</span></div>
-      <div class="sub">Kolo (Round): <span id="round">-</span> · Validátoři: <span id="vals">-</span></div>
+      <div class="sub">Kolo: <span id="round">-</span> · Validátoři: <span id="vals">-</span> · P2P Peery: <span id="peers">-</span></div>
     </div>
     <div class="card">
       <div class="label">Soukromé poznámky (Black-Box)</div>
@@ -199,6 +199,7 @@ HTML_PAGE = """<!DOCTYPE html>
       <button class="btn-primary" onclick="sendTx()">Odeslat soukromou TX (Soft-Confirm)</button>
       <button class="btn-primary" style="background:var(--purple);color:#140826" onclick="doCmd('BATCH 1000')">Dávka 1 000 TX (1 blok · 4 jádra)</button>
       <button class="btn-green" onclick="doCmd('CHECKPOINT')">Potvrdit BFT Checkpoint (3/4 Finalita)</button>
+      <button class="btn-primary" style="background:#f472b6;color:#2a0818" onclick="doCmd('STORAGE_CHALLENGE')">Proof of Storage (<span id="sproofs">0</span>)</button>
       <button class="btn-amber" onclick="doCmd('SKIP')">Simulovat Timeout Skip (0% Slashing)</button>
     </div>
   </div>
@@ -221,6 +222,8 @@ async function refresh() {
     document.getElementById('finalized').textContent = n.FINALIZED ?? '-';
     document.getElementById('round').textContent = n.ROUND ?? '-';
     document.getElementById('vals').textContent = (n.ACTIVE_VALS ?? '-') + '/4';
+    document.getElementById('peers').textContent = n.PEERS ?? '0';
+    document.getElementById('sproofs').textContent = n.STORAGE_PROOFS ?? '0';
     document.getElementById('notes').textContent = n.NOTES ?? '-';
     document.getElementById('supply').textContent = n.SUPPLY ?? '-';
     document.getElementById('root').textContent = n.ROOT ?? '-';
@@ -287,7 +290,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parsed.path == "/api/cmd":
             qs = urllib.parse.parse_qs(parsed.query)
             cmd = qs.get("c", [""])[0].strip()
-            allowed = cmd in ("STATUS", "CHECKPOINT", "SKIP") or (
+            allowed = cmd in ("STATUS", "CHECKPOINT", "SKIP", "STORAGE_CHALLENGE") or (
                 (cmd.startswith("SEND ") or cmd.startswith("BATCH "))
                 and len(cmd.split()) == 2
                 and cmd.split()[1].isdigit()

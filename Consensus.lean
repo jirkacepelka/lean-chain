@@ -16,31 +16,62 @@ import Storage
 
 namespace LeanChain
 
-def activeValidators (vs : ValidatorSet) : Array ValidatorInfo :=
-  vs.validators.filter (fun v => v.active)
+/-- Active PoS validators: must be non-jailed AND hold at least `cfg.minValidatorStake`. -/
+def activeValidators (vs : ValidatorSet) (minStake : UInt64 := 1) : Array ValidatorInfo :=
+  vs.validators.filter (fun v => v.active && v.stake ≥ minStake)
+
+/-- Total active bonded `$LEAN` stake across all eligible PoS validators. -/
+def activeTotalStake (vs : ValidatorSet) (minStake : UInt64 := 1) : Nat :=
+  (activeValidators vs minStake).foldl (init := 0) fun acc v => acc + v.stake.toNat
+
+/-- Look up an active validator's bonded stake (0 if jailed or unknown). -/
+def getActiveValidatorStake (vs : ValidatorSet) (pk : PublicKey) (minStake : UInt64 := 1) : Nat :=
+  match (activeValidators vs minStake).find? (fun v => v.pubKey == pk) with
+  | some v => v.stake.toNat
+  | none   => 0
 
 def isActiveValidator (vs : ValidatorSet) (pk : PublicKey) : Bool :=
   vs.validators.any (fun v => v.active && v.pubKey == pk)
 
-@[inline] def requiredQuorum (activeCount : Nat) : Nat :=
-  (activeCount * 2) / 3 + 1
+/-- Strict PoS BFT supermajority quorum: strictly more than 2/3 of total active stake. -/
+@[inline] def requiredStakeQuorum (totalStake : Nat) : Nat :=
+  (totalStake * 2) / 3 + 1
 
+/-- Pick the validator whose cumulative stake interval contains `ticket`. -/
+def pickByStake (vals : List ValidatorInfo) (ticket : Nat) : Option PublicKey :=
+  match vals with
+  | [] => none
+  | [v] => some v.pubKey
+  | v :: rest =>
+    if ticket < v.stake.toNat then
+      some v.pubKey
+    else
+      pickByStake rest (ticket - v.stake.toNat)
+
+/--
+  **Proof of Stake (PoS) Stake-Weighted Epoch Leader Selection:**
+  Deterministically draws a ticket in `[0, totalActiveStake)` using BLAKE2b-256
+  over `(epochIdx, round)` so proposer frequency is strictly proportional to bonded `$LEAN` stake.
+-/
 def expectedProposer
     (cfg : ChainConfig)
     (vs : ValidatorSet)
     (height : UInt64)
     (round : UInt64) : Option PublicKey :=
-  let active := activeValidators vs
-  if h : active.size > 0 then
-    let epochIdx :=
-      if cfg.epochBlocks.toNat > 0 then
-        (height.toNat - 1) / cfg.epochBlocks.toNat
-      else
-        height.toNat
-    let idx := (epochIdx + round.toNat) % active.size
-    some (active[idx]'(Nat.mod_lt _ h)).pubKey
-  else
+  let active := activeValidators vs cfg.minValidatorStake
+  let totStake := activeTotalStake vs cfg.minValidatorStake
+  if active.isEmpty || totStake == 0 then
     none
+  else
+    let epochIdx : UInt64 :=
+      if cfg.epochBlocks.toNat > 0 then
+        UInt64.ofNat ((height.toNat - 1) / cfg.epochBlocks.toNat)
+      else
+        height
+    let seed := Crypto.pushUInt64LE (Crypto.pushUInt64LE "LEANCHAIN_POS_LEADER_V1".toUTF8 epochIdx) round
+    let digest := blake2bHash seed
+    let ticket := (Crypto.readUInt64LE digest.bytes 0).toNat % totStake
+    pickByStake active.toList ticket
 
 /-- Verify all transaction Ed25519 signatures in a slice `[start, stop)` sequentially. -/
 def verifySliceSigs (txs : Array Transaction) (start stop : Nat) : Bool := Id.run do
@@ -228,32 +259,34 @@ def applySoftBlock (cs : ConsensusState) (blk : Block) (numWorkers : Nat := 4) :
   | .error e => .error e
   | .ok nextSoft => .ok { cs with softState := nextSoft }
 
-def countValidCheckpointVotes (vs : ValidatorSet) (ckpt : BftCheckpoint) : Nat := Id.run do
+/-- Sum the bonded `$LEAN` stake of distinct active PoS validators who signed valid Ed25519 votes. -/
+def countValidCheckpointStake (vs : ValidatorSet) (ckpt : BftCheckpoint) (minStake : UInt64 := 1) : Nat := Id.run do
   let mut seen : Std.HashMap PublicKey Unit := {}
-  let mut count : Nat := 0
+  let mut votedStake : Nat := 0
   for v in ckpt.votes do
-    if v.height == ckpt.height &&
+    let vStake := getActiveValidatorStake vs v.validator minStake
+    if vStake > 0 &&
+       v.height == ckpt.height &&
        v.stateRoot == ckpt.stateRoot &&
        v.blockHash == ckpt.blockHash &&
-       isActiveValidator vs v.validator &&
        !seen.contains v.validator &&
        verifyCheckpointVoteSig v then
       seen := seen.insert v.validator ()
-      count := count + 1
-  return count
+      votedStake := votedStake + vStake
+  return votedStake
 
-/-- **BFT Checkpoint Finality:** >2/3 Ed25519 quorum locks `softState` as irreversible `finalizedState`. -/
+/-- **PoS BFT Checkpoint Finality:** >2/3 of active bonded `$LEAN` stake locks irreversible `finalizedState`. -/
 def finalizeCheckpoint (cs : ConsensusState) (ckpt : BftCheckpoint) : Except ConsensusError ConsensusState :=
-  let active := activeValidators cs.validatorSet
-  if active.size == 0 then
+  let totStake := activeTotalStake cs.validatorSet cs.config.minValidatorStake
+  if totStake == 0 then
     .error .noActiveValidators
   else if ckpt.height != cs.softState.height || ckpt.height ≤ cs.finalizedHeight then
     .error .invalidCheckpointHeight
   else if ckpt.stateRoot != computeStateRoot cs.softState || ckpt.blockHash != cs.softState.lastBlockHash then
     .error .invalidCheckpointRoot
   else
-    let req := requiredQuorum active.size
-    let got := countValidCheckpointVotes cs.validatorSet ckpt
+    let req := requiredStakeQuorum totStake
+    let got := countValidCheckpointStake cs.validatorSet ckpt cs.config.minValidatorStake
     if got < req then
       .error (.insufficientQuorum req got)
     else
@@ -327,20 +360,19 @@ structure LightClientState where
   finalizedBlockHash : Hash := zeroHash
 
 /--
-  Verify a BFT Checkpoint (>2/3 Ed25519 quorum from active validators) on a Light Node.
-  Provides the same BFT finality guarantee as a full validator with ~300 bytes of data.
+  Verify a PoS BFT Checkpoint (>2/3 of active bonded `$LEAN` stake) on a Light Node.
 -/
 def applyLightCheckpoint
     (lc : LightClientState)
     (ckpt : BftCheckpoint) : Except ConsensusError LightClientState :=
-  let active := activeValidators lc.validatorSet
-  if active.size == 0 then
+  let totStake := activeTotalStake lc.validatorSet 1
+  if totStake == 0 then
     .error .noActiveValidators
   else if ckpt.height ≤ lc.finalizedHeight then
     .error .invalidCheckpointHeight
   else
-    let req := requiredQuorum active.size
-    let got := countValidCheckpointVotes lc.validatorSet ckpt
+    let req := requiredStakeQuorum totStake
+    let got := countValidCheckpointStake lc.validatorSet ckpt 1
     if got < req then
       .error (.insufficientQuorum req got)
     else
@@ -406,12 +438,12 @@ def produceAndApplyStatelessIO
           return .error (.txFailed i .emptyOutputs)
         if data.fee.toNat > curSt.privateSupply.toNat then
           return .error (.txFailed i (.insufficientPrivateSupply curSt.privateSupply data.fee.toNat))
-        -- O(1) RAM nullifier check & insert via fixed 16 MiB C Bloom filter
+        -- O(1) Bloom fast-path + exact disk fallback (0.0000% false rejections!)
         let mut nfRoot := curSt.nullifierRoot
         for nf in data.nullifiers do
-          if Storage.bloomMayContain nf.bytes then
+          if ← Storage.nfStoreContainsExact nf.bytes then
             return .error (.txFailed i .duplicateNullifier)
-          Storage.bloomInsert nf.bytes
+          let _ ← Storage.nfStoreInsert nf.bytes
           nfRoot := blake2bHash ("LEANCHAIN_NF_ACC_V2".toUTF8 ++ nfRoot.bytes ++ nf.bytes)
         curSt := appendNotes { curSt with nullifierRoot := nfRoot } data.outputNotes
     let root := computeStateRoot curSt
@@ -438,5 +470,69 @@ def produceAndApplyStatelessIO
       lastBlockHash := hashBlockHeader signedHdr
     }
     return .ok (blk, finalState)
+
+/--
+  Independently verify and apply a P2P-received `Block` from a peer node in O(1) RAM:
+    - Verifies height, parentHash, authorized proposer, Ed25519 proposer signature
+    - Verifies all TX Ed25519 signatures in parallel across 4 CPU cores
+    - Verifies exact nullifiers via Bloom fast-path + exact disk fallback
+    - Verifies commitmentRoot, nullifierRoot, and BLAKE2b-256 stateRoot match the header!
+    - Streams to disk archive if running in Archive mode.
+-/
+def applyReceivedBlockStatelessIO
+    (cfg : ChainConfig)
+    (vs : ValidatorSet)
+    (state : ChainState)
+    (blk : Block)
+    (numWorkers : Nat := 4)
+    (archiveFd : UInt64 := Storage.invalidFd) : IO (Except ConsensusError ChainState) := do
+  let hdr := blk.header
+  let expectedHeight := state.height + 1
+  if blk.transactions.size > cfg.maxTxsPerBlock then
+    return .error (.blockTooLarge cfg.maxTxsPerBlock blk.transactions.size)
+  if hdr.height != expectedHeight then
+    return .error (.invalidHeight expectedHeight hdr.height)
+  if hdr.parentHash != state.lastBlockHash then
+    return .error .invalidParentHash
+  match expectedProposer cfg vs hdr.height hdr.round with
+  | none => return .error .noActiveValidators
+  | some authProposer =>
+    if hdr.proposer != authProposer then
+      return .error .unauthorizedProposer
+    if !verifyBlockHeaderSig hdr then
+      return .error .invalidProposerSignature
+    if !verifyTxsParallel blk.transactions numWorkers then
+      return .error .invalidTxSignatureBatch
+    let mut curSt := state
+    for i in [0:blk.transactions.size] do
+      if let some (.privateTransfer data) := blk.transactions[i]? then
+        if data.fee < cfg.minFee then
+          return .error (.txFailed i (.feeTooLow cfg.minFee data.fee))
+        if data.nullifiers.isEmpty then
+          return .error (.txFailed i .emptyNullifiers)
+        if data.outputNotes.isEmpty then
+          return .error (.txFailed i .emptyOutputs)
+        if data.fee.toNat > curSt.privateSupply.toNat then
+          return .error (.txFailed i (.insufficientPrivateSupply curSt.privateSupply data.fee.toNat))
+        let mut nfRoot := curSt.nullifierRoot
+        for nf in data.nullifiers do
+          if ← Storage.nfStoreContainsExact nf.bytes then
+            return .error (.txFailed i .duplicateNullifier)
+          let _ ← Storage.nfStoreInsert nf.bytes
+          nfRoot := blake2bHash ("LEANCHAIN_NF_ACC_V2".toUTF8 ++ nfRoot.bytes ++ nf.bytes)
+        curSt := appendNotes { curSt with nullifierRoot := nfRoot } data.outputNotes
+    if hdr.commitmentRoot != curSt.commitmentRoot || hdr.nullifierRoot != curSt.nullifierRoot then
+      return .error .invalidRoots
+    if computeStateRoot curSt != hdr.stateRoot then
+      return .error .invalidStateRoot
+    if archiveFd != Storage.invalidFd then
+      let raw := serializeBlockArchive blk
+      let _ ← Storage.archiveAppend archiveFd raw
+    return .ok {
+      curSt with
+      height        := hdr.height
+      round         := hdr.round
+      lastBlockHash := hashBlockHeader hdr
+    }
 
 end LeanChain

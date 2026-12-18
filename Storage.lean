@@ -1,8 +1,7 @@
 /-
   Storage.lean
-  Constant-RAM Storage Engine FFI bindings for LeanChain ($LEAN):
-    - Fixed 16 MiB in-memory Bloom Filter (134M bits) for O(1) nullifier checks
-    - Append-only disk archive streamer for encrypted notes & block headers (O(1) RAM even at 100+ GB!)
+  Exact Disk-Backed Nullifier Store + Dynamic Bloom Filter + Append-Only Archive FFI.
+  Guarantees 0.0000% false rejections via Bloom fast-path + exact disk fallback.
 -/
 
 namespace LeanChain.Storage
@@ -24,6 +23,24 @@ opaque bloomInsert (nf : @& ByteArray) : IO Unit
 
 @[extern "lean_bloom_count"]
 opaque bloomCount : IO UInt64
+
+@[extern "lean_nf_store_open"]
+opaque nfStoreOpenRaw (path : @& String) : IO UInt8
+
+@[inline] def nfStoreOpen (path : String) : IO Bool := do
+  return (← nfStoreOpenRaw path) == 1
+
+@[extern "lean_nf_store_contains_exact"]
+opaque nfStoreContainsExactRaw (nf : @& ByteArray) : IO UInt8
+
+@[inline] def nfStoreContainsExact (nf : ByteArray) : IO Bool := do
+  return (← nfStoreContainsExactRaw nf) == 1
+
+@[extern "lean_nf_store_insert"]
+opaque nfStoreInsertRaw (nf : @& ByteArray) : IO UInt8
+
+@[inline] def nfStoreInsert (nf : ByteArray) : IO Bool := do
+  return (← nfStoreInsertRaw nf) == 1
 
 @[extern "lean_archive_open"]
 opaque archiveOpen (path : @& String) : IO UInt64

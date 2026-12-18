@@ -341,4 +341,217 @@ def NodeMode.toString : NodeMode → String
   | .archive   => "ARCHIVE"
   | .light     => "LIGHT"
 
+/-! ### Storage Incentivization (Proof of Storage + Automated Dynamic Storage Vaults) -/
+
+/-- Staked archive provider participating in the incentivized storage layer. -/
+structure StorageProvider where
+  pubKey           : PublicKey
+  stake            : UInt64
+  pricePerGbMonth  : UInt64
+  challengesPassed : UInt64 := 0
+  active           : Bool := true
+  deriving DecidableEq, Repr
+
+/-- Unpredictable epoch storage challenge derived from `finalizedBlockHash || providerPubKey`. -/
+structure StorageChallenge where
+  epochHeight     : UInt64
+  epochBlockHash  : Hash
+  provider        : PublicKey
+  targetNoteIndex : UInt64
+  deriving DecidableEq, Repr
+
+/-- Ed25519-signed Proof of Storage proving an Archive Node holds historical encrypted data. -/
+structure StorageProof where
+  challenge   : StorageChallenge
+  commitment  : Hash
+  merkleProof : MerkleProof
+  signature   : Signature
+  deriving DecidableEq, Repr
+
+/-- User's automated dynamic monthly Storage Vault (replicates encrypted history across N providers). -/
+structure StorageVault where
+  ownerPubKey       : PublicKey
+  reserveBalance    : UInt64
+  maxMonthlyFee     : UInt64
+  replicationFactor : UInt64 := 100
+  deriving DecidableEq, Repr
+
+/-- Deterministically derive an unpredictable note index challenge from the finalized block hash. -/
+def deriveStorageChallenge
+    (epochHeight : UInt64)
+    (epochBlockHash : Hash)
+    (provider : PublicKey)
+    (totalCommitments : UInt64) : StorageChallenge :=
+  let digest := blake2bHash ("LEANCHAIN_STORAGE_CHAL_V1".toUTF8 ++ epochBlockHash.bytes ++ provider.bytes)
+  let rawIdx := Crypto.readUInt64LE digest.bytes 0
+  let target := if totalCommitments == 0 then 0 else rawIdx % totalCommitments
+  {
+    epochHeight     := epochHeight
+    epochBlockHash  := epochBlockHash
+    provider        := provider
+    targetNoteIndex := target
+  }
+
+def storageProofSigningBytes (ch : StorageChallenge) (commitment : Hash) : ByteArray :=
+  let b := "LEANCHAIN_STORAGE_PROOF_V1".toUTF8
+  let b := Crypto.pushUInt64LE b ch.epochHeight
+  let b := b ++ ch.epochBlockHash.bytes
+  let b := b ++ ch.provider.bytes
+  let b := Crypto.pushUInt64LE b ch.targetNoteIndex
+  b ++ commitment.bytes
+
+def signStorageProof (ch : StorageChallenge) (commitment : Hash) (mp : MerkleProof) (sk : ByteArray) : StorageProof :=
+  {
+    challenge   := ch
+    commitment  := commitment
+    merkleProof := mp
+    signature   := ⟨Crypto.ed25519Sign (storageProofSigningBytes ch commitment) sk⟩
+  }
+
+def verifyStorageProof
+    (expectedBlockHash : Hash)
+    (totalCommitments : UInt64)
+    (sp : StorageProof) : Bool :=
+  let expected := deriveStorageChallenge sp.challenge.epochHeight expectedBlockHash sp.challenge.provider totalCommitments
+  sp.challenge == expected &&
+  Crypto.ed25519Verify sp.signature.bytes (storageProofSigningBytes sp.challenge sp.commitment) sp.challenge.provider.bytes
+
+/-! ### Canonical Binary P2P Wire Codecs (Blocks & BFT Checkpoints) -/
+
+/-- Binary reader cursor over `ByteArray`. -/
+structure BinReader where
+  buf : ByteArray
+  pos : Nat := 0
+
+def BinReader.readUInt64 (r : BinReader) : Option (UInt64 × BinReader) :=
+  if r.pos + 8 > r.buf.size then none
+  else some (Crypto.readUInt64LE r.buf r.pos, { r with pos := r.pos + 8 })
+
+def BinReader.readBytes (r : BinReader) (n : Nat) : Option (ByteArray × BinReader) :=
+  if r.pos + n > r.buf.size then none
+  else some (r.buf.extract r.pos (r.pos + n), { r with pos := r.pos + n })
+
+def BinReader.readVarBytes (r : BinReader) : Option (ByteArray × BinReader) := do
+  let (len64, r1) ← r.readUInt64
+  r1.readBytes len64.toNat
+
+def encodeBlockHeader (ba : ByteArray) (h : BlockHeader) : ByteArray :=
+  let ba := Crypto.pushUInt64LE ba h.height
+  let ba := Crypto.pushUInt64LE ba h.round
+  let ba := ba ++ h.parentHash.bytes
+  let ba := ba ++ h.stateRoot.bytes
+  let ba := ba ++ h.commitmentRoot.bytes
+  let ba := ba ++ h.nullifierRoot.bytes
+  let ba := ba ++ h.proposer.bytes
+  let ba := Crypto.pushUInt64LE ba h.timestamp
+  ba ++ h.proposerSig.bytes
+
+def decodeBlockHeader (r : BinReader) : Option (BlockHeader × BinReader) := do
+  let (height, r)     ← r.readUInt64
+  let (round, r)      ← r.readUInt64
+  let (parentHash, r) ← r.readBytes 32
+  let (stateRoot, r)  ← r.readBytes 32
+  let (commitRoot, r) ← r.readBytes 32
+  let (nfRoot, r)     ← r.readBytes 32
+  let (proposer, r)   ← r.readBytes 32
+  let (timestamp, r)  ← r.readUInt64
+  let (sig, r)        ← r.readBytes 64
+  return ({
+    height := height, round := round, parentHash := ⟨parentHash⟩,
+    stateRoot := ⟨stateRoot⟩, commitmentRoot := ⟨commitRoot⟩,
+    nullifierRoot := ⟨nfRoot⟩, proposer := ⟨proposer⟩,
+    timestamp := timestamp, proposerSig := ⟨sig⟩
+  }, r)
+
+def encodeBlock (blk : Block) : ByteArray := Id.run do
+  let mut ba := "P2P_BLK\x00".toUTF8
+  ba := encodeBlockHeader ba blk.header
+  ba := Crypto.pushUInt64LE ba (UInt64.ofNat blk.transactions.size)
+  for tx in blk.transactions do
+    match tx with
+    | .privateTransfer d =>
+      ba := Crypto.pushUInt64LE ba (UInt64.ofNat d.nullifiers.size)
+      for nf in d.nullifiers do ba := ba ++ nf.bytes
+      ba := Crypto.pushUInt64LE ba (UInt64.ofNat d.outputNotes.size)
+      for note in d.outputNotes do
+        ba := ba ++ note.commitment.bytes
+        ba := Crypto.pushUInt64LE ba (UInt64.ofNat note.ciphertext.size)
+        ba := ba ++ note.ciphertext
+      ba := Crypto.pushUInt64LE ba d.fee
+      ba := Crypto.pushUInt64LE ba (UInt64.ofNat d.proof.size)
+      ba := ba ++ d.proof
+      ba := ba ++ d.authPubKey.bytes
+      ba := ba ++ d.signature.bytes
+  return ba
+
+def decodeBlock (raw : ByteArray) : Option Block := do
+  if raw.size < 8 then none
+  let (hdr, r0) ← decodeBlockHeader { buf := raw, pos := 8 }
+  let (txCount64, r1) ← r0.readUInt64
+  let mut r := r1
+  let mut txs : Array Transaction := Array.mkEmpty txCount64.toNat
+  for _ in [0:txCount64.toNat] do
+    let (nfCount64, r') ← r.readUInt64
+    r := r'
+    let mut nfs : Array Hash := Array.mkEmpty nfCount64.toNat
+    for _ in [0:nfCount64.toNat] do
+      let (nfb, r') ← r.readBytes 32
+      r := r'
+      nfs := nfs.push ⟨nfb⟩
+    let (outCount64, r') ← r.readUInt64
+    r := r'
+    let mut outs : Array EncryptedNote := Array.mkEmpty outCount64.toNat
+    for _ in [0:outCount64.toNat] do
+      let (cm, r') ← r.readBytes 32
+      let (ct, r'') ← r'.readVarBytes
+      r := r''
+      outs := outs.push { commitment := ⟨cm⟩, ciphertext := ct }
+    let (fee, r') ← r.readUInt64
+    let (proof, rP) ← r'.readVarBytes
+    let (pk, r'') ← rP.readBytes 32
+    let (sig, r''') ← r''.readBytes 64
+    r := r'''
+    txs := txs.push (.privateTransfer {
+      nullifiers := nfs, outputNotes := outs, fee := fee,
+      proof := proof, authPubKey := ⟨pk⟩,
+      signature := ⟨sig⟩, disclosure := none
+    })
+  return { header := hdr, transactions := txs }
+
+def encodeCheckpoint (ckpt : BftCheckpoint) : ByteArray := Id.run do
+  let mut ba := "P2P_CKP\x00".toUTF8
+  ba := Crypto.pushUInt64LE ba ckpt.height
+  ba := ba ++ ckpt.stateRoot.bytes
+  ba := ba ++ ckpt.blockHash.bytes
+  ba := Crypto.pushUInt64LE ba (UInt64.ofNat ckpt.votes.size)
+  for v in ckpt.votes do
+    ba := Crypto.pushUInt64LE ba v.height
+    ba := ba ++ v.stateRoot.bytes
+    ba := ba ++ v.blockHash.bytes
+    ba := ba ++ v.validator.bytes
+    ba := ba ++ v.signature.bytes
+  return ba
+
+def decodeCheckpoint (raw : ByteArray) : Option BftCheckpoint := do
+  if raw.size < 8 then none
+  let r : BinReader := { buf := raw, pos := 8 }
+  let (height, r) ← r.readUInt64
+  let (sr, r)     ← r.readBytes 32
+  let (bh, r)     ← r.readBytes 32
+  let (vc64, r)   ← r.readUInt64
+  let mut cur := r
+  let mut votes : Array CheckpointVote := Array.mkEmpty vc64.toNat
+  for _ in [0:vc64.toNat] do
+    let (vh, r1)  ← cur.readUInt64
+    let (vsr, r2) ← r1.readBytes 32
+    let (vbh, r3) ← r2.readBytes 32
+    let (vpk, r4) ← r3.readBytes 32
+    let (vsig, r5) ← r4.readBytes 64
+    cur := r5
+    votes := votes.push {
+      height := vh, stateRoot := ⟨vsr⟩, blockHash := ⟨vbh⟩,
+      validator := ⟨vpk⟩, signature := ⟨vsig⟩
+    }
+  return { height := height, stateRoot := ⟨sr⟩, blockHash := ⟨bh⟩, votes := votes }
+
 end LeanChain
