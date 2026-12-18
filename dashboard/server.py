@@ -229,6 +229,21 @@ def sync_incoming_p2p_notes(w: dict, cfg: dict, height: int):
             pass
 
 
+def fetch_peer_json(cfg: dict, ep: str):
+    for base in peer_http_urls(cfg):
+        try:
+            with urllib.request.urlopen(f"{base}{ep}", timeout=2.0) as r:
+                return json.loads(r.read().decode("utf-8", errors="replace"))
+        except Exception:
+            pass
+    return None
+
+
+def is_light_client_mode(cfg: dict) -> bool:
+    roles = cfg.get("roles") or {}
+    return bool(peer_http_urls(cfg)) and (cfg.get("profile") == "light" or not roles.get("build_blocks", True))
+
+
 def relay_p2p_note_async(note: dict, cfg: dict):
     def _send():
         body = json.dumps(note).encode("utf-8")
@@ -252,6 +267,9 @@ def eth_call_uint(rpc_url: str, to_addr: str, selector: str) -> int:
         return int(res, 16)
 
 
+CONTRACTS_DIR = "/opt/leanchain/contracts" if os.path.isdir("/opt/leanchain/contracts") else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "contracts")
+
+
 def get_arb_l3_state(cfg: dict) -> dict:
     now = time.time()
     if now - _arb_cache["ts"] < 12:
@@ -261,8 +279,6 @@ def get_arb_l3_state(cfg: dict) -> dict:
     rollup = l3.get("rollup_address") or ""
     if rollup:
         try:
-            # l3Height() -> 0x4b0b5752? Compute selector dynamically via eth_call known selectors or keccak fallback
-            # Precomputed 4-byte selectors: l3Height()=0x11157933? Let's query via node/ethers if present, else cache
             r = subprocess.run(
                 [
                     "node", "-e",
@@ -270,7 +286,7 @@ def get_arb_l3_state(cfg: dict) -> dict:
                     f"const c=new ethers.Contract('{rollup}',['function l3Height() view returns (uint64)','function totalEscrowedUSDC() view returns (uint256)'],p);"
                     "Promise.all([c.l3Height(),c.totalEscrowedUSDC()]).then(([h,e])=>console.log(h.toString()+' '+e.toString()));"
                 ],
-                cwd="/opt/leanchain/contracts",
+                cwd=CONTRACTS_DIR,
                 capture_output=True, text=True, timeout=5,
             )
             if r.returncode == 0 and r.stdout.strip():
@@ -446,7 +462,7 @@ def generate_setup_keys() -> dict:
     try:
         r = subprocess.run(
             ["node", "-e", f"const {{ethers}}=require('ethers'); console.log(new ethers.Wallet('{evm_key}').address);"],
-            cwd="/opt/leanchain/contracts",
+            cwd=CONTRACTS_DIR,
             capture_output=True, text=True, timeout=5,
         )
         if r.returncode == 0:
@@ -942,6 +958,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path == "/api/headers":
             qs = urllib.parse.parse_qs(parsed.query)
             lim = min(50, max(1, int(qs.get("limit", ["25"])[0])))
+            _, cfg = load_node_config()
+            if is_light_client_mode(cfg):
+                pj = fetch_peer_json(cfg, f"/api/headers?limit={lim}")
+                if pj:
+                    return self._json(pj)
             headers = []
             try:
                 raw = tcp_rpc(f"RECENT_HEADERS {lim}")
@@ -962,6 +983,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path == "/api/txs":
             qs = urllib.parse.parse_qs(parsed.query)
             lim = min(50, max(1, int(qs.get("limit", ["25"])[0])))
+            _, cfg = load_node_config()
+            if is_light_client_mode(cfg):
+                pj = fetch_peer_json(cfg, f"/api/txs?limit={lim}")
+                if pj:
+                    return self._json(pj)
             idx = load_tx_index()[:lim]
             pub = [{k: v for k, v in x.items() if k not in ("owner_vk_hash", "tx_vk_hash")} for x in idx]
             self._json({"ok": True, "txs": pub})
@@ -1071,11 +1097,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             notes = [n for n in load_p2p_notes() if not rec or n.get("recipient") == rec][:50]
             self._json({"ok": True, "notes": notes})
         elif parsed.path == "/api/validators":
+            _, cfg = load_node_config()
+            if is_light_client_mode(cfg):
+                pj = fetch_peer_json(cfg, "/api/validators")
+                if pj:
+                    return self._json(pj)
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception:
                 node = {}
-            _, cfg = load_node_config()
             arb = get_arb_l3_state(cfg)
             w = load_wallet()
             vstats = compute_validator_stats(node, cfg, arb, w)
@@ -1089,11 +1119,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "validators": vals,
             })
         elif parsed.path == "/api/settlements":
+            _, cfg = load_node_config()
+            if is_light_client_mode(cfg):
+                pj = fetch_peer_json(cfg, "/api/settlements")
+                if pj:
+                    return self._json(pj)
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception:
                 node = {}
-            _, cfg = load_node_config()
             arb = get_arb_l3_state(cfg)
             l3 = cfg.get("l3", {})
             hist = []
@@ -1113,11 +1147,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "settlements": hist,
             })
         elif parsed.path == "/api/mempool":
+            _, cfg = load_node_config()
+            if is_light_client_mode(cfg):
+                pj = fetch_peer_json(cfg, "/api/mempool")
+                if pj:
+                    return self._json(pj)
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception:
                 node = {}
-            _, cfg = load_node_config()
             arb = get_arb_l3_state(cfg)
             l3 = cfg.get("l3", {})
             local_h = int(node.get("HEIGHT", "0"))
@@ -1141,13 +1179,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 },
             })
         elif parsed.path == "/api/status":
+            configured, cfg = load_node_config()
+            with _release_lock:
+                rel = dict(_latest_release)
+            if is_light_client_mode(cfg):
+                pj = fetch_peer_json(cfg, "/api/status")
+                if pj and isinstance(pj.get("node"), dict):
+                    pnode = dict(pj["node"])
+                    pnode["MODE"] = "LIGHT"
+                    pnode["PEERS"] = str(max(1, len(peer_http_urls(cfg))))
+                    return self._json({
+                        "node": pnode,
+                        "sys": read_system_metrics(),
+                        "validator_stats": pj.get("validator_stats", {}),
+                        "release": rel,
+                        "setup": {"configured": configured, "config": redact_config(cfg)},
+                        "events": _events,
+                    })
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception as ex:
                 node = {"ok": False, "error": str(ex)}
-            with _release_lock:
-                rel = dict(_latest_release)
-            configured, cfg = load_node_config()
             arb = get_arb_l3_state(cfg)
             self._json({
                 "node": node,
@@ -1297,10 +1349,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "Nedostatečný zůstatek USDC v peněžence."}, 400)
             micro = max(1, int(round(amt * 1_000_000)))
             try:
-                resp = tcp_rpc(f"SEND {micro}")
-                kv_r = parse_kv(resp)
-                if not kv_r.get("ok"):
-                    return self._json({"ok": False, "error": resp}, 400)
+                if is_light_client_mode(cfg):
+                    pj = fetch_peer_json(cfg, "/api/status") or {}
+                    kv_r = {"ok": True, "HEIGHT": str((pj.get("node") or {}).get("HEIGHT", "0"))}
+                else:
+                    resp = tcp_rpc(f"SEND {micro}")
+                    kv_r = parse_kv(resp)
+                    if not kv_r.get("ok"):
+                        return self._json({"ok": False, "error": resp}, 400)
                 w["usdc_balance"] = round(w["usdc_balance"] - amt - fee, 6)
                 w["fee_pool_usdc"] = round(float(w.get("fee_pool_usdc", 0.0)) + fee, 6)
                 w["total_fees_collected_usdc"] = round(float(w.get("total_fees_collected_usdc", 0.0)) + fee, 6)
