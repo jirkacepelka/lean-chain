@@ -72,7 +72,7 @@ def mkDeterministicGenesis (keys : DevKeys) : ConsensusState × EncryptedNote ×
   let cfg : ChainConfig := {
     maxTxsPerBlock    := 1000
     minFee            := 1
-    epochBlocks       := 5
+    epochBlocks       := 100
     minValidatorStake := 10_000
     slashPenalty      := 5_000
   }
@@ -185,7 +185,7 @@ def formatNodeStatus
     (blockTimeMs : Nat := 0) : String :=
   s!"MODE={mode.toString} HEIGHT={cs.softState.height} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} SUPPLY={totalSupply cs.softState cs.validatorSet} ROOT={formatHash (computeStateRoot cs.softState)}"
 
-def pushRecentBlock (buf : Array Block) (blk : Block) (cap : Nat := 512) : Array Block :=
+def pushRecentBlock (buf : Array Block) (blk : Block) (cap : Nat := 1024) : Array Block :=
   let next := buf.push blk
   if next.size > cap then next.extract (next.size - cap) next.size else next
 
@@ -235,7 +235,7 @@ def catchUpFromPeers
   let mut curCs := cs
   let mut curRecent := recentBlocks
   let mut pulled : Nat := 0
-  let maxCatchUp : Nat := 512
+  let maxCatchUp : Nat := 1024
   while curCs.softState.height < targetHeight && pulled < maxCatchUp do
     let nextH := curCs.softState.height + 1
     match ← fetchBlockFromPeers peers nextH with
@@ -256,8 +256,8 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
 
   -- Static block time (ms). 0 = on-demand only; >0 (e.g. 1000) = fixed block cadence including empty blocks.
   let blockTimeMs ← parseEnvNat "LEANCHAIN_BLOCK_TIME_MS" 0
-  let ckptInterval ← parseEnvNat "LEANCHAIN_CHECKPOINT_INTERVAL" 10
-  let storageInterval ← parseEnvNat "LEANCHAIN_STORAGE_INTERVAL" 50
+  let ckptInterval ← parseEnvNat "LEANCHAIN_CHECKPOINT_INTERVAL" 100
+  let storageInterval ← parseEnvNat "LEANCHAIN_STORAGE_INTERVAL" 200
 
   -- Open exact disk-backed nullifier store (0.0000% false rejections!)
   let nfPath := match (← IO.getEnv "LEANCHAIN_NF_FILE") with
