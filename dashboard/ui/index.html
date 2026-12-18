@@ -460,7 +460,13 @@ function renderStatus(){
  $('roles').innerHTML=roles.map(k=>'<span class="badge good">'+esc(({build_blocks:'Sequencer',prove_batches:'Prover a relayer',archive_data:'Archiv',stateless_verify:'Validátor',light_rpc:'Light RPC'})[k]||setup?.available_roles.find(x=>x.id===k)?.label||k)+'</span>').join('')||'Žádná aktivní role'
  set('events',events.join('\n')||'Zatím žádné události.')
  set('foot',[n.MODE,n.VERSION,s.pid?'PID '+s.pid:''].filter(Boolean).join(' · '))
- const fresh=r.available&&r.tag&&r.tag!==n.VERSION, pending=n.UPG_VER&&n.UPG_VER!=='none'
+function isNewerVer(a,b){
+ const p=v=>String(v||'').replace(/^v/i,'').split('-')[0].split('.').map(x=>parseInt(x,10)||0)
+ const x=p(a),y=p(b)
+ for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return true;if((x[i]||0)<(y[i]||0))return false}
+ return false
+}
+ const fresh=r.available&&r.tag&&isNewerVer(r.tag,n.VERSION), pending=n.UPG_VER&&n.UPG_VER!=='none'
  $('release').className='card between '+(fresh||pending?'lime':'')
  $('release').style.order=fresh||pending?'-1':'1'
  const owner=fresh||pending?$('alerts'):$('tools');if($('release').parentElement!==owner)owner.prepend($('release'));set('version',fresh?'Nové vydání '+r.tag:'Verze uzlu '+(n.VERSION||'—'))
