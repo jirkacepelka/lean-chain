@@ -465,7 +465,16 @@ header .wrap.bar nav{margin-right:auto}
 .walletTile{padding:16px 20px;border-radius:14px;border:1px solid var(--line);background:var(--paper);display:flex;align-items:center;justify-content:space-between;gap:14px}
 .walletTile .big{font-size:20px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:4px}
 .walletTile .sub{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
-@media(max-width:740px){.walletStrip{grid-template-columns:minmax(0,1fr)}}
+.seedGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
+.seedWord{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.seedWord i{font-style:normal;color:var(--muted);font-size:11px;min-width:16px}
+.onboardGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.onboardCard{padding:24px;border-radius:16px;border:1px solid var(--line);background:var(--paper);display:flex;flex-direction:column;gap:12px;cursor:pointer;text-align:left;transition:border-color .15s,transform .15s}
+.onboardCard:hover{border-color:var(--jade);transform:translateY(-1px)}
+.onboardCard h3{margin:0;font-size:18px}
+.onboardCard p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.acctSelect{padding:7px 11px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:13px;font-weight:600}
+@media(max-width:740px){.walletStrip,.onboardGrid{grid-template-columns:minmax(0,1fr)}.seedGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @keyframes cctpIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes cctpPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
 @keyframes cctpSlide{0%{background-position:200% 0}100%{background-position:-200% 0}}
@@ -488,8 +497,8 @@ header .wrap.bar nav{margin-right:auto}
 <div id="demo" hidden>Offline demo mode · Do not use real keys.</div>
 <header><div class="wrap bar">
 <a class="brand" href="#node"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#299a7a"/><path d="M6 10l10 6 10-6M6 16l10 6 10-6M16 5v25" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>LeanChain</a>
-<nav aria-label="Main navigation"><a href="#node" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a><a href="#wallet" data-icon="wallet">Wallet</a></nav>
-<div class="actions"><span class="network tag">Arbitrum Sepolia · L3</span><button class="ghost" id="theme" aria-label="Toggle theme" title="Toggle theme"></button><a class="button ghost" href="#settings" data-icon="settings" aria-label="Settings"><span>Settings</span></a></div>
+<nav aria-label="Main navigation"><a href="#node" id="navNode" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a><a href="#wallet" data-icon="wallet">Wallet</a></nav>
+<div class="actions"><span class="network tag">Arbitrum Sepolia · L3</span><button class="ghost" id="theme" aria-label="Toggle theme" title="Toggle theme"></button><a class="button ghost" id="navSettings" href="#settings" data-icon="settings" aria-label="Node Settings"><span>Node Settings</span></a></div>
 </div></header>
 <main class="wrap">
 <div class="between title"><div><h1 id="title"></h1><p id="subtitle"></p></div><div class="row"><span class="tag">USDC PoS</span><span id="live" class="tag">Connecting…</span></div></div>
@@ -3432,27 +3441,56 @@ function renderCctpDock(w){
  dock.querySelectorAll('[data-dismiss]').forEach(b=>b.onclick=()=>dismissCctp(b.dataset.dismiss))
  dock.querySelectorAll('[data-dock-claim]').forEach(b=>{const wd=claimMap[Number(b.dataset.dockClaim)];b.onclick=()=>action(b,()=>claimCctpWithdraw(wd,b),'alert')})
 }
-function walletPage(){
- if(!walletSession&&!isDemo){
-  view.innerHTML=`<div class="notice error" id="walletIssue"></div>
-  <section class="card stack walletGate">
-   <div><h2 style="margin:0 0 6px">Unlock Private Wallet</h2><p class="muted" style="margin:0">Your wallet is separated from the validator node. Unlock locally with a passphrase or connect a browser wallet extension.</p></div>
-   <form id="passForm" class="stack tight" autocomplete="off">
-    <label>Wallet Passphrase<input type="password" name="passphrase" id="passInput" placeholder="Enter passphrase (min. 6 characters)" minlength="6" required></label>
-    <button class="primary" type="submit">Unlock with Passphrase</button>
-   </form>
-   <div class="between" style="font-size:12px;color:var(--muted)"><span style="flex:1;height:1px;background:var(--line)"></span><span style="padding:0 10px">or</span><span style="flex:1;height:1px;background:var(--line)"></span></div>
-   <button type="button" id="extUnlockBtn">${icon('wallet')}Connect Browser Wallet Extension</button>
-  </section>`
-  $('passForm').onsubmit=e=>{e.preventDefault();action(e.submitter,()=>unlockWithPassphrase($('passInput').value),'walletIssue')}
-  $('extUnlockBtn').onclick=e=>action(e.currentTarget,()=>unlockWithExtension(),'walletIssue')
-  return
+function renderSeedGrid(mnemonic){
+ const words=String(mnemonic||'').trim().split(/\s+/).filter(Boolean)
+ return `<div class="seedGrid">${words.map((w,i)=>`<span class="seedWord"><i>${i+1}.</i>${esc(w)}</span>`).join('')}</div>`
+}
+function openSeedBackup(){
+ action($('seedBtn'),async()=>{
+  const d=await api('wallet/accounts/reveal-seed',{})
+  panel('12-Word Recovery Seed',`<p class="muted">Account: <strong>${esc(d.name)}</strong>. Write these 12 words down and store them offline. Anyone with this phrase can control this shielded account.</p>${renderSeedGrid(d.mnemonic)}<div class="row"><button class="primary" data-copy="${esc(d.mnemonic)}">${icon('copy')}Copy 12 Words</button><button id="closeSeed">Done</button></div>`)
+  $('closeSeed').onclick=()=>modal.close()
+ },'walletIssue')
+}
+function openAddAccountModal(){
+ panel('Add Wallet Account',`<div class="bridgeTabs"><button type="button" id="tabGenSeed" aria-pressed="true">Create New (12-Word Seed)</button><button type="button" id="tabImpSeed" aria-pressed="false">Import 12-Word Seed</button></div>
+ <form id="addAccForm" class="stack" autocomplete="off">
+  ${field('name','Account Name','placeholder="e.g. Savings or Trading" maxlength="48"')}
+  <div id="impSeedWrap" hidden><label>12-Word Recovery Seed Phrase<textarea name="mnemonic" rows="3" placeholder="word1 word2 word3 ... (12 words separated by spaces)" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></textarea></label></div>
+  <small id="seedHint" class="muted">A fresh cryptographically random 12-word BIP-39 recovery phrase will be generated for your new shielded 0zk account.</small>
+  <button class="primary" type="submit" id="addAccGo">Create Account</button>
+ </form>`)
+ let importMode=false
+ $('tabGenSeed').onclick=()=>{importMode=false;$('tabGenSeed').setAttribute('aria-pressed','true');$('tabImpSeed').setAttribute('aria-pressed','false');$('impSeedWrap').hidden=true;set('addAccGo','Create Account');set('seedHint','A fresh cryptographically random 12-word BIP-39 recovery phrase will be generated for your new shielded 0zk account.')}
+ $('tabImpSeed').onclick=()=>{importMode=true;$('tabGenSeed').setAttribute('aria-pressed','false');$('tabImpSeed').setAttribute('aria-pressed','true');$('impSeedWrap').hidden=false;set('addAccGo','Import Account');set('seedHint','Enter your existing 12-word (or 24-word) BIP-39 seed phrase to deterministically derive its 0zk address & Viewing Key.')}
+ $('addAccForm').onsubmit=e=>{
+  e.preventDefault()
+  action(e.submitter,async()=>{
+   const fd=Object.fromEntries(new FormData($('addAccForm')))
+   const payload={name:fd.name||''}
+   if(importMode){
+    const words=(fd.mnemonic||'').trim().split(/\s+/).filter(Boolean)
+    if(words.length!==12&&words.length!==24)throw Error('Please enter exactly 12 (or 24) seed words.')
+    payload.mnemonic=words.join(' ')
+   }
+   const d=await api('wallet/accounts/create',payload)
+   await refreshWallet()
+   if(!importMode&&d.mnemonic){
+    panel('Back Up Your 12-Word Seed',`<p class="muted">Account <strong>${esc(d.name)}</strong> created! Save these 12 words securely — you can use them to restore this account anytime.</p>${renderSeedGrid(d.mnemonic)}<div class="row"><button class="primary" data-copy="${esc(d.mnemonic)}">${icon('copy')}Copy 12 Words</button><button id="seedSaved">I Saved It</button></div>`)
+    $('seedSaved').onclick=()=>modal.close()
+   }else{
+    modal.close();toast(`Switched to ${d.name}`)
+   }
+  },'modalError')
  }
+}
+function walletPage(){
  view.innerHTML=`<div class="notice error" id="walletIssue"></div>
  <div id="walletBody" hidden>
  <div class="between walletHead">
- <div class="identity"><span class="avatar">${icon('wallet')}</span><div><h1>Wallet</h1><div id="address" class="row"></div></div></div>
- <div class="row"><button class="ghost" id="masterOpen">${icon('key')}Viewing Key</button><button class="ghost" id="lockBtn">Lock</button></div></div>
+  <div class="identity"><span class="avatar">${icon('wallet')}</span><div><div class="row"><select id="accountSwitch" class="acctSelect" aria-label="Switch account"></select><button class="tiny" id="addAccBtn">+ Account</button></div><div id="address" class="row" style="margin-top:4px"></div></div></div>
+  <div class="row"><button class="ghost" id="seedBtn">${icon('key')}12-Word Seed</button><button class="ghost" id="masterOpen">${icon('stateless_verify')}Viewing Key</button></div>
+ </div>
  <div class="walletHero">
   <div><small class="muted">Available Balance</small><div class="big"><span id="balance">—</span><small>USDC</small></div></div>
   <div class="row"><button class="primary" data-op="send">${icon('send')}Send</button><button id="receive">${icon('receive')}Receive</button><button data-op="bridge">${icon('bridge')}Bridge</button></div>
@@ -3467,9 +3505,16 @@ function walletPage(){
  </div><div id="loadingWallet">Loading wallet…</div>`
  $('filterHistory').onchange=renderHistory
  $('receive').onclick=receiveFunds
- if($('lockBtn'))$('lockBtn').onclick=lockWalletSession
+ $('seedBtn').onclick=openSeedBackup
+ $('addAccBtn').onclick=openAddAccountModal
+ $('accountSwitch').onchange=async e=>{
+  try{
+   await api('wallet/accounts/switch',{account_id:e.target.value})
+   await refreshWallet()
+  }catch(err){set('walletIssue',err.message)}
+ }
  $('masterOpen').onclick=()=>{
- panel('Master Viewing Key',`<p>This key decrypts private details for all transactions in this wallet.</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>To share a single payment with an auditor, generate a single-TX Viewing Key inside that transaction's detail view.</span></div>`)
+ panel('Master Viewing Key',`<p>This key decrypts private details for all transactions in the active account.</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>To share a single payment with an auditor, generate a single-TX Viewing Key inside that transaction's detail view.</span></div>`)
  $('master').value=activeViewingKey()
  }
  view.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>operation(b.dataset.op))
@@ -3507,7 +3552,7 @@ function renderHistory(){
 }
 let walletRequest=0
 async function refreshWallet(){
- if(route!=='wallet'||(!walletSession&&!isDemo))return
+ if(route!=='wallet')return
  const id=++walletRequest,g=generation
  try{
  const w=await api('wallet');if(g!==generation||id!==walletRequest)return
@@ -3519,8 +3564,12 @@ async function refreshWallet(){
  $('claim').disabled=!(w.pending_rewards_usdc>0)||writeBusy
  $('masterOpen').disabled=!activeViewingKey()
  $('receive').disabled=!activeShielded()
+ const accSel=$('accountSwitch')
+ if(accSel&&Array.isArray(w.accounts)){
+  accSel.innerHTML=w.accounts.map(a=>`<option value="${esc(a.id)}" ${a.id===w.active_account_id?'selected':''}>${esc(a.name)} (${num(a.usdc_balance,2)} USDC)</option>`).join('')
+ }
  const sh=activeShielded()
- html('address',`<span class="mono" title="${esc(sh)}">${esc(short(sh))}</span>${copyBtn(sh)}${walletSession?` <span class="tag">${esc(walletSession.label)}</span>`:''}`)
+ html('address',`<span class="mono" title="${esc(sh)}">${esc(short(sh))}</span>${copyBtn(sh)}`)
  renderCctpDock(w)
  renderHistory()
  if($('operation'))$('operation').updateFunds()
@@ -3840,6 +3889,36 @@ const PROFILES={
 function settings(){
  if(!setup){view.innerHTML='<div class="card">Loading configuration…</div>';return}
  const c=setup.config,l=c.l3,pos=c.pos||{commission_pct:10,min_fee_usdc:0.001},available=setup.available_roles,required='type="number" required min="1" step="1"',addr=`required pattern="${address}"`
+ // Clean 2-Choice First-Time Onboarding: User vs Provider
+ if(!setup.configured&&!window._showProviderForm){
+  view.innerHTML=`<div class="stack setup" style="max-width:720px;margin:16px auto">
+   <div><h2 style="margin:0 0 6px">Welcome to LeanChain</h2><p class="muted" style="margin:0">Choose how you want to use this instance. You can always switch later.</p></div>
+   <div class="onboardGrid">
+    <button type="button" class="onboardCard" id="pickUser">
+     <span class="tag ok" style="align-self:flex-start">Recommended for Users</span>
+     <h3>Use Network (User)</h3>
+     <p>Instant private Wallet (with 12-word recovery seed), Cross-Chain USDC Bridge, Staking, and Explorer. Zero node configuration, zero keys, ~30 MB RAM.</p>
+     <strong style="margin-top:auto">Start as User →</strong>
+    </button>
+    <button type="button" class="onboardCard" id="pickProvider">
+     <span class="tag" style="align-self:flex-start">Node Operator</span>
+     <h3>Run a Provider Node</h3>
+     <p>Run a Validator & Sequencer, Archive Node, or Public Light RPC. Set your commission, earn real USDC TX fees, and settle proofs to Arbitrum.</p>
+     <strong style="margin-top:auto">Configure Provider Node →</strong>
+    </button>
+   </div>
+   <div class="notice error" id="onboardErr" role="alert"></div>
+  </div>`
+  $('pickUser').onclick=e=>action(e.currentTarget,async()=>{
+   const payload={node_name:'LeanChain-User',profile:'light',roles:{build_blocks:false,archive_data:false,light_rpc:true},peers:c.peers||[],bloom_mb:256,block_time_ms:50,epoch_blocks:20,l3:{...l,enabled:false}}
+   const result=await api('setup/apply',payload)
+   setup={...setup,...result}
+   location.hash='#wallet'
+   toast('Ready! Your default wallet is active.')
+  },'onboardErr')
+  $('pickProvider').onclick=()=>{window._showProviderForm=true;settings()}
+  return
+ }
  const curProfile=PROFILES[c.profile]?c.profile:(c.roles?.build_blocks&&c.roles?.archive_data?'full':c.roles?.build_blocks?'validator':c.roles?.archive_data?'archive':'light')
  let generated=null
  view.innerHTML=`<div class="stack setup">
@@ -3956,6 +4035,10 @@ function navigate(){
  route=tx?requested:Object.hasOwn(pages,requested)?requested:'node'
  document.body.classList.toggle('wallet',route==='wallet')
  const explorer=route.startsWith('explorer'),key=tx?'explorer/txs':route
+ const isUserMode=setup?.configured&&setup?.config?.profile==='light'
+ if($('navNode'))$('navNode').hidden=Boolean(isUserMode)
+ if($('navSettings'))$('navSettings').hidden=!(route==='node'||route==='settings')
+ if(isUserMode&&route==='node'){location.hash='#wallet';return}
  const [title,render]=pages[key]
  set('title',title);set('subtitle',route==='wallet'?'Private USDC · Black-Box':route==='settings'?'Node Roles, PoS Economics & L3 Settlement':'')
  document.title=title+' · LeanChain'

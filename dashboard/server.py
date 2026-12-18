@@ -140,6 +140,115 @@ def load_wallet() -> dict:
         return w
 
 
+BIP39_WORDS = (
+    "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid "
+    "acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult advance "
+    "advice aerobic affair afford afraid again age agent agree ahead aim air airport aisle alarm album "
+    "alcohol alert alien all alley allow almost alone alpha already also alter always amateur amazing among "
+    "amount amused analyst anchor ancient anger angle angry animal ankle announce annual another answer antenna antique "
+    "anxiety any apart apology appear apple approve april arch arctic area arena argue arm armed armor "
+    "army around arrange arrest arrive arrow art artefact artist artwork ask aspect assault asset assist assume "
+    "asthma athlete atom attack attend attitude attract auction audit august aunt author auto autumn average avocado "
+    "avoid awake aware away awesome awful awkward axis baby bachelor bacon badge bag balance balcony ball "
+    "bamboo banana banner bar barely bargain barrel base basic basket battle beach bean beauty because become "
+    "beef before begin behave behind believe below belt bench benefit best betray better between beyond bicycle "
+    "bid bike bind biology bird birth bitter black blade blame blanket blast bleak bless blind blood "
+    "blossom blouse blue blur blush board boat body boil bomb bone bonus book boost border boring "
+    "borrow boss bottom bounce box boy bracket brain brand brass brave bread breeze brick bridge brief "
+    "bright bring brisk broccoli broken bronze broom brother brown brush bubble buddy budget buffalo build bulb "
+    "bulk bullet bundle bunker burden burger burst bus business busy butter buyer buzz cabbage cabin cable"
+).split()
+
+WALLET_ACCOUNTS_PATH = os.path.join(DATA_DIR, "wallet_accounts.json")
+
+
+def generate_mnemonic_12() -> str:
+    return " ".join(secrets.choice(BIP39_WORDS) for _ in range(12))
+
+
+def derive_wallet_from_mnemonic(mnemonic: str) -> tuple:
+    norm = " ".join(mnemonic.strip().lower().split())
+    seed = hashlib.pbkdf2_hmac("sha256", norm.encode("utf-8"), b"leanchain-bip39-v1", 100_000)
+    sh = "0zk1" + hashlib.sha256(b"0zk:" + seed).hexdigest()[:48]
+    vk = "vk_" + hashlib.sha256(b"vk:" + seed).hexdigest()[:40]
+    return sh, vk
+
+
+def load_account_store() -> dict:
+    w_def = load_wallet()
+    if not w_def.get("mnemonic"):
+        w_def["mnemonic"] = generate_mnemonic_12()
+        save_wallet(w_def)
+    if os.path.exists(WALLET_ACCOUNTS_PATH):
+        try:
+            st = json.load(open(WALLET_ACCOUNTS_PATH, "r", encoding="utf-8"))
+            if isinstance(st, dict) and isinstance(st.get("accounts"), list):
+                return st
+        except Exception:
+            pass
+    st = {
+        "active_id": "default",
+        "accounts": [],
+    }
+    save_account_store(st)
+    return st
+
+
+def save_account_store(st: dict):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = WALLET_ACCOUNTS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, indent=2)
+    os.replace(tmp, WALLET_ACCOUNTS_PATH)
+
+
+def get_active_wallet() -> tuple:
+    """Returns (active_id, wallet_dict, account_store)."""
+    st = load_account_store()
+    aid = st.get("active_id") or "default"
+    if aid == "default":
+        return "default", load_wallet(), st
+    for acc in st.get("accounts") or []:
+        if acc.get("id") == aid:
+            return aid, acc, st
+    st["active_id"] = "default"
+    save_account_store(st)
+    return "default", load_wallet(), st
+
+
+def save_active_wallet(aid: str, w: dict, st: dict):
+    if aid == "default":
+        save_wallet(w)
+    else:
+        for i, acc in enumerate(st.get("accounts") or []):
+            if acc.get("id") == aid:
+                st["accounts"][i] = w
+                break
+        save_account_store(st)
+
+
+def list_wallet_accounts_summary(st: dict) -> list:
+    w0 = load_wallet()
+    out = [{
+        "id": "default",
+        "name": w0.get("name") or "Account 1 (Default)",
+        "shielded_address": w0["shielded_address"],
+        "usdc_balance": round(float(w0.get("usdc_balance", 0.0)), 6),
+        "staked_usdc": round(float(w0.get("staked_usdc", 0.0)), 6),
+        "source": "default",
+    }]
+    for acc in st.get("accounts") or []:
+        out.append({
+            "id": acc["id"],
+            "name": acc.get("name") or acc["id"],
+            "shielded_address": acc["shielded_address"],
+            "usdc_balance": round(float(acc.get("usdc_balance", 0.0)), 6),
+            "staked_usdc": round(float(acc.get("staked_usdc", 0.0)), 6),
+            "source": acc.get("source", "seed"),
+        })
+    return out
+
+
 def save_wallet(w: dict):
     with _wallet_lock:
         os.makedirs(DATA_DIR, exist_ok=True)
@@ -1205,16 +1314,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pub["privacy_notice"] = "Částka, odesílatel i příjemce jsou kryptograficky skryty (Black-Box). Pro dešifrování zadej Viewing Key."
             self._json({"ok": True, "tx": pub})
         elif parsed.path == "/api/wallet":
-            w = load_wallet()
+            aid, w, st = get_active_wallet()
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception:
                 node = {}
             _, cfg = load_node_config()
             arb = get_arb_l3_state(cfg)
-            # Strict 1:1 Arbitrum Escrow delta tracking (multi-wallet safe!):
-            # Only credit a wallet when Arbitrum Escrow ACTUALLY INCREASES (new real deposit on-chain),
-            # NEVER undo an outgoing 0zk transfer to another wallet!
+            # Strict 1:1 Arbitrum Escrow delta tracking on Default account (multi-wallet safe!):
             escrow_cap = round(float(arb.get("escrow_usdc", 0.0)), 6)
             fee_pool = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
             cctp_wds_all = []
@@ -1225,29 +1332,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:
                 pass
             is_l3_node = bool(cfg.get("l3", {}).get("enabled", False) and cfg.get("roles", {}).get("prove_batches", False))
-            if "last_seen_escrow_usdc" not in w:
-                w["last_seen_escrow_usdc"] = escrow_cap
-                save_wallet(w)
-            else:
-                prev_esc = round(float(w.get("last_seen_escrow_usdc", escrow_cap)), 6)
-                if is_l3_node and escrow_cap > prev_esc + 0.000001:
-                    diff = round(escrow_cap - prev_esc, 6)
-                    w["usdc_balance"] = round(float(w.get("usdc_balance", 0.0)) + diff, 6)
+            if aid == "default":
+                if "last_seen_escrow_usdc" not in w:
                     w["last_seen_escrow_usdc"] = escrow_cap
-                    record_blackbox_tx(w, "deposit", diff, "Arbitrum Sepolia Escrow (1:1)", int(node.get("HEIGHT", "0")), "Kryto 1:1 na Arbitru", "Real Arbitrum Sepolia USDC deposit")
-                    save_wallet(w)
-                elif abs(escrow_cap - prev_esc) > 0.000001:
-                    w["last_seen_escrow_usdc"] = escrow_cap
-                    save_wallet(w)
-            # Pull any incoming P2P 0zk transfers from configured peer hub(s)
+                    save_active_wallet(aid, w, st)
+                else:
+                    prev_esc = round(float(w.get("last_seen_escrow_usdc", escrow_cap)), 6)
+                    if is_l3_node and escrow_cap > prev_esc + 0.000001:
+                        diff = round(escrow_cap - prev_esc, 6)
+                        w["usdc_balance"] = round(float(w.get("usdc_balance", 0.0)) + diff, 6)
+                        w["last_seen_escrow_usdc"] = escrow_cap
+                        record_blackbox_tx(w, "deposit", diff, "Arbitrum Sepolia Escrow (1:1)", int(node.get("HEIGHT", "0")), "1:1 Arbitrum Escrow", "Real Arbitrum Sepolia USDC deposit")
+                        save_active_wallet(aid, w, st)
+                    elif abs(escrow_cap - prev_esc) > 0.000001:
+                        w["last_seen_escrow_usdc"] = escrow_cap
+                        save_active_wallet(aid, w, st)
+            # Pull any incoming P2P 0zk transfers for active account
+            before_bal = float(w.get("usdc_balance", 0.0))
             sync_incoming_p2p_notes(w, cfg, int(node.get("HEIGHT", "0")))
+            if aid != "default" and float(w.get("usdc_balance", 0.0)) != before_bal:
+                save_active_wallet(aid, w, st)
             # Hard upper cap: single wallet can still never exceed total live Arbitrum Escrow
             if escrow_cap > 0 and round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)) + fee_pool, 6) > escrow_cap + 0.000001:
                 w["fee_pool_usdc"] = min(fee_pool, escrow_cap)
                 rem = round(max(0.0, escrow_cap - w["fee_pool_usdc"]), 6)
                 w["staked_usdc"] = min(float(w.get("staked_usdc", 0.0)), rem)
                 w["usdc_balance"] = round(max(0.0, rem - w["staked_usdc"]), 6)
-                save_wallet(w)
+                save_active_wallet(aid, w, st)
             vstats = compute_validator_stats(node, cfg, arb, w)
             pending_rew = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
             staked_now = float(w.get("staked_usdc", 0.0))
@@ -1276,6 +1387,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             vals = get_pos_validators(node, cfg, w, vstats)
             self._json({
                 "ok": True,
+                "active_account_id": aid,
+                "account_name": w.get("name") or ("Account 1 (Default)" if aid == "default" else aid),
+                "accounts": list_wallet_accounts_summary(st),
+                "has_seed": bool(w.get("mnemonic")),
                 "shielded_address": w["shielded_address"],
                 "viewing_key": w["viewing_key"],
                 "usdc_balance": round(float(w.get("usdc_balance", 0.0)), 6),
@@ -1601,6 +1716,71 @@ class Handler(http.server.BaseHTTPRequestHandler):
             os.replace(CONFIG_PATH + ".tmp", CONFIG_PATH)
             add_event(f"POS FEE UPDATE komise={pos_m['commission_pct']}% min_fee={pos_m['min_fee_usdc']} USDC")
             self._json({"ok": True, "pos": pos_m, "node_name": cur.get("node_name", "")})
+        elif parsed.path == "/api/wallet/accounts/create":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            st = load_account_store()
+            name = str(body.get("name", "")).strip()[:48] or f"Account {len(st.get('accounts', [])) + 2}"
+            raw_seed = " ".join(str(body.get("mnemonic", "")).strip().lower().split())
+            if raw_seed:
+                words = raw_seed.split()
+                if len(words) not in (12, 24):
+                    return self._json({"ok": False, "error": "Seed phrase must contain exactly 12 (or 24) words."}, 400)
+                mnemonic = raw_seed
+                source = "imported_seed"
+            else:
+                mnemonic = generate_mnemonic_12()
+                source = "generated_seed"
+            sh, vk = derive_wallet_from_mnemonic(mnemonic)
+            # If an account with the same shielded_address already exists, just switch to it
+            w0 = load_wallet()
+            if w0.get("shielded_address") == sh:
+                st["active_id"] = "default"
+                save_account_store(st)
+                return self._json({"ok": True, "account_id": "default", "name": w0.get("name") or "Account 1 (Default)", "shielded_address": sh, "mnemonic": mnemonic})
+            for acc in st.get("accounts") or []:
+                if acc.get("shielded_address") == sh:
+                    st["active_id"] = acc["id"]
+                    save_account_store(st)
+                    return self._json({"ok": True, "account_id": acc["id"], "name": acc["name"], "shielded_address": sh, "mnemonic": mnemonic})
+            acc_id = "acc-" + secrets.token_hex(6)
+            new_acc = {
+                "id": acc_id,
+                "name": name,
+                "source": source,
+                "mnemonic": mnemonic,
+                "shielded_address": sh,
+                "viewing_key": vk,
+                "usdc_balance": 0.0,
+                "staked_usdc": 0.0,
+                "fee_pool_usdc": 0.0,
+                "total_fees_collected_usdc": 0.0,
+                "claimed_rewards_usdc": 0.0,
+                "delegations": {},
+                "history": [],
+            }
+            st.setdefault("accounts", []).append(new_acc)
+            st["active_id"] = acc_id
+            save_account_store(st)
+            add_event(f"WALLET ACCOUNT CREATED: {name} ({sh[:14]}…)")
+            self._json({"ok": True, "account_id": acc_id, "name": name, "shielded_address": sh, "mnemonic": mnemonic})
+        elif parsed.path == "/api/wallet/accounts/switch":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            target_id = str(body.get("account_id", "default")).strip() or "default"
+            st = load_account_store()
+            valid = target_id == "default" or any(a.get("id") == target_id for a in st.get("accounts") or [])
+            if not valid:
+                return self._json({"ok": False, "error": "Account not found."}, 404)
+            st["active_id"] = target_id
+            save_account_store(st)
+            self._json({"ok": True, "active_account_id": target_id})
+        elif parsed.path == "/api/wallet/accounts/reveal-seed":
+            aid, w, st = get_active_wallet()
+            if not w.get("mnemonic"):
+                w["mnemonic"] = generate_mnemonic_12()
+                save_active_wallet(aid, w, st)
+            self._json({"ok": True, "account_id": aid, "name": w.get("name") or "Account 1 (Default)", "mnemonic": w["mnemonic"]})
         elif parsed.path == "/api/wallet/send":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
@@ -1611,9 +1791,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             fee = round(max(0.0001, float((cfg.get("pos") or {}).get("min_fee_usdc", 0.001))), 6)
             if amt <= 0 or not rec:
                 return self._json({"ok": False, "error": "Zadej platnou částku USDC a cílovou 0zk adresu."}, 400)
-            w = load_wallet()
+            aid, w, st = get_active_wallet()
             if w["usdc_balance"] < amt + fee:
-                return self._json({"ok": False, "error": "Nedostatečný zůstatek USDC v peněžence."}, 400)
+                return self._json({"ok": False, "error": "Insufficient USDC balance."}, 400)
             micro = max(1, int(round(amt * 1_000_000)))
             try:
                 if is_light_client_mode(cfg):
@@ -1627,8 +1807,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 w["usdc_balance"] = round(w["usdc_balance"] - amt - fee, 6)
                 w["fee_pool_usdc"] = round(float(w.get("fee_pool_usdc", 0.0)) + fee, 6)
                 w["total_fees_collected_usdc"] = round(float(w.get("total_fees_collected_usdc", 0.0)) + fee, 6)
-                entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Black-Box potvrzeno", memo)
-                save_wallet(w)
+                entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Confirmed (Black-Box)", memo)
+                save_active_wallet(aid, w, st)
                 p2p_note = {
                     "tx_id": entry["tx_id"],
                     "recipient": rec,
@@ -1638,9 +1818,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "time": entry["time"],
                 }
                 store_p2p_note(p2p_note)
-                credit_incoming_note(w, p2p_note, entry["height"])
+                # Credit immediately if sent to another local account on this same node!
+                w0 = load_wallet()
+                if credit_incoming_note(w0, p2p_note, entry["height"]):
+                    save_wallet(w0)
+                for i_a, acc in enumerate(st.get("accounts") or []):
+                    if credit_incoming_note(acc, p2p_note, entry["height"]):
+                        st["accounts"][i_a] = acc
+                        save_account_store(st)
                 relay_p2p_note_async(p2p_note, cfg)
-                add_event(f"WALLET SEND {amt} USDC (fee {fee}) -> {rec[:14]}… (blok #{entry['height']})")
+                add_event(f"WALLET SEND {amt} USDC (fee {fee}) -> {rec[:14]}… (block #{entry['height']})")
                 self._json({"ok": True, "tx_id": entry["tx_id"], "height": entry["height"], "usdc_balance": w["usdc_balance"], "fee_usdc": fee})
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)
@@ -1650,23 +1837,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
             amt = float(body.get("amount_usdc", 0))
             val_id = str(body.get("validator_id", "local-validator")).strip() or "local-validator"
             val_name = str(body.get("validator_name", val_id)).strip()[:60]
-            w = load_wallet()
+            aid, w, st = get_active_wallet()
             if amt <= 0 or w["usdc_balance"] < amt:
-                return self._json({"ok": False, "error": "Neplatná částka nebo nedostatečný zůstatek USDC."}, 400)
+                return self._json({"ok": False, "error": "Invalid amount or insufficient USDC balance."}, 400)
             try:
-                resp = tcp_rpc(f"SEND {max(1, int(round(amt * 1_000_000)))}")
-                kv_r = parse_kv(resp)
+                _, cfg_cur = load_node_config()
+                if is_light_client_mode(cfg_cur):
+                    pj = fetch_peer_json(cfg_cur, "/api/status") or {}
+                    kv_r = {"ok": True, "HEIGHT": str((pj.get("node") or {}).get("HEIGHT", "0"))}
+                else:
+                    resp = tcp_rpc(f"SEND {max(1, int(round(amt * 1_000_000)))}")
+                    kv_r = parse_kv(resp)
                 w["usdc_balance"] = round(w["usdc_balance"] - amt, 6)
                 dels = w.setdefault("delegations", {})
                 if not dels and float(w.get("staked_usdc", 0.0)) > 0:
                     dels["local-validator"] = round(float(w["staked_usdc"]), 6)
                 dels[val_id] = round(float(dels.get(val_id, 0.0)) + amt, 6)
                 w["staked_usdc"] = round(sum(float(v) for v in dels.values()), 6)
-                entry = record_blackbox_tx(w, "stake", amt, f"PoS Delegace → {val_name}", int(kv_r.get("HEIGHT", "0")), "Zastakováno (PoS)", f"Delegace k {val_name}")
-                save_wallet(w)
-                _, cfg_cur = load_node_config()
+                entry = record_blackbox_tx(w, "stake", amt, f"PoS Delegation → {val_name}", int(kv_r.get("HEIGHT", "0")), "Bonded (PoS)", f"Delegated to {val_name}")
+                save_active_wallet(aid, w, st)
                 register_self_on_peers(cfg_cur)
-                add_event(f"POS DELEGATE +{amt} USDC -> {val_name} (blok #{entry['height']})")
+                add_event(f"POS DELEGATE +{amt} USDC -> {val_name} (block #{entry['height']})")
                 self._json({"ok": True, "tx_id": entry["tx_id"], "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"], "delegations": dels})
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)
@@ -1676,13 +1867,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             amt = float(body.get("amount_usdc", 0))
             val_id = str(body.get("validator_id", "local-validator")).strip() or "local-validator"
             val_name = str(body.get("validator_name", val_id)).strip()[:60]
-            w = load_wallet()
+            aid, w, st = get_active_wallet()
             dels = w.setdefault("delegations", {})
             if not dels and float(w.get("staked_usdc", 0.0)) > 0:
                 dels["local-validator"] = round(float(w["staked_usdc"]), 6)
             cur_del = round(float(dels.get(val_id, 0.0)), 6)
             if amt <= 0 or cur_del < amt - 0.000001:
-                return self._json({"ok": False, "error": f"Neplatná částka k odstakování u validátora {val_name}."}, 400)
+                return self._json({"ok": False, "error": f"Invalid unbond amount for {val_name}."}, 400)
             new_del = round(max(0.0, cur_del - amt), 6)
             if new_del <= 0.000001:
                 dels.pop(val_id, None)
@@ -1694,24 +1885,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "time": time.strftime("%H:%M:%S"),
                 "kind": "unstake",
                 "amount_usdc": amt,
-                "target": f"Uvolněno od {val_name}",
+                "target": f"Unbonded from {val_name}",
                 "height": 0,
-                "status": "Uvolněno (10 epoch)",
+                "status": "Unbonded (10 epochs)",
             })
-            save_wallet(w)
+            save_active_wallet(aid, w, st)
             _, cfg_cur = load_node_config()
             register_self_on_peers(cfg_cur)
             add_event(f"POS UNDELEGATE -{amt} USDC <- {val_name}")
             self._json({"ok": True, "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"], "delegations": dels})
         elif parsed.path == "/api/wallet/claim":
-            w = load_wallet()
+            aid, w, st = get_active_wallet()
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception:
                 node = {}
             rew = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
             if rew <= 0:
-                return self._json({"ok": False, "error": "Zatím žádné nevyzvednuté USDC odměny z poplatků."}, 400)
+                return self._json({"ok": False, "error": "No claimable USDC fee rewards yet."}, 400)
             w["fee_pool_usdc"] = 0.0
             w["usdc_balance"] = round(w["usdc_balance"] + rew, 6)
             w["claimed_rewards_usdc"] = round(float(w.get("claimed_rewards_usdc", 0.0)) + rew, 6)
@@ -1719,12 +1910,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "time": time.strftime("%H:%M:%S"),
                 "kind": "claim",
                 "amount_usdc": rew,
-                "target": "Odměny z reálných TX poplatků",
+                "target": "Validator TX Fee Rewards",
                 "height": int(node.get("HEIGHT", "0")),
-                "status": "Připsáno",
+                "status": "Claimed",
             })
-            save_wallet(w)
-            add_event(f"CLAIM REWARDS +{rew} USDC (z reálných TX poplatků)")
+            save_active_wallet(aid, w, st)
+            add_event(f"CLAIM REWARDS +{rew} USDC")
             self._json({"ok": True, "claimed": rew, "usdc_balance": w["usdc_balance"]})
         elif parsed.path == "/api/l3/cctp/deposit":
             n = int(self.headers.get("Content-Length", "0"))

@@ -123,22 +123,26 @@ if url:
     cur_link = os.path.join(data_dir, "current_leanchain")
     shutil.copy2(final_bin, cur_link + ".tmp")
     os.replace(cur_link + ".tmp", cur_link)
-# Also hot-swap Web UI + server.py + l3_relayer.js from release asset `leanchain-ui.tar.gz` if published!
+# Also hot-swap Web UI + server.py + l3_relayer.js from release asset `leanchain-ui.tar.gz` with retries!
 if url and "leanchain-linux-amd64" in url:
     ui_url = url.replace("leanchain-linux-amd64", "leanchain-ui.tar.gz")
-    try:
-        import tarfile
-        ui_tar = os.path.join(data_dir, "upgrades", ver, "leanchain-ui.tar.gz")
-        req = urllib.request.Request(ui_url, headers={"User-Agent": "LeanChain-Upgrader/1.0"})
-        with urllib.request.urlopen(req, timeout=45) as r, open(ui_tar, "wb") as out:
-            shutil.copyfileobj(r, out)
-        dash_dst = os.path.join(data_dir, "dashboard")
-        os.makedirs(dash_dst, exist_ok=True)
-        with tarfile.open(ui_tar, "r:gz") as tf_arc:
-            tf_arc.extractall(dash_dst)
-        print(f"[upgrader] Hot-swapped Web UI & server.py to {ver}!", flush=True)
-    except Exception as ex:
-        print(f"[upgrader] Optional UI bundle not found or skipped: {ex}", flush=True)
+    import tarfile, time
+    ui_tar = os.path.join(data_dir, "upgrades", ver, "leanchain-ui.tar.gz")
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(ui_url, headers={"User-Agent": "LeanChain-Upgrader/1.0"})
+            with urllib.request.urlopen(req, timeout=45) as r, open(ui_tar, "wb") as out:
+                shutil.copyfileobj(r, out)
+            dash_dst = os.path.join(data_dir, "dashboard")
+            os.makedirs(dash_dst, exist_ok=True)
+            with tarfile.open(ui_tar, "r:gz") as tf_arc:
+                tf_arc.extractall(dash_dst)
+            print(f"[upgrader] Hot-swapped Web UI & server.py to {ver}!", flush=True)
+            break
+        except Exception as ex:
+            print(f"[upgrader] UI bundle attempt {attempt+1}/4 failed: {ex}", flush=True)
+            if attempt < 3:
+                time.sleep(5)
 open(os.path.join(data_dir, "current_version"), "w").write(ver)
 os.remove(tf)
 PYEOF
