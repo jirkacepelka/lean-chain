@@ -1,0 +1,13 @@
+{
+  "name": "leanchain-l3-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "compile": "node scripts/compile.js",
+    "deploy:sepolia": "node scripts/deploy_sepolia.js"
+  },
+  "dependencies": {
+    "ethers": "^6.13.4",
+    "solc": "^0.8.24"
+  }
+}

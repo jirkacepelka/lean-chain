@@ -6,3 +6,6 @@ ledger.state
 start-wallets.bat
 
 *.log
+
+contracts/node_modules/
+contracts/.deployer.*.json

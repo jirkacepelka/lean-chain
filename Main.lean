@@ -245,7 +245,7 @@ def formatNodeStatus
   let upgW   := if isWaitingForUpgradeQuorum cs ut then 1 else 0
   let epochNum := if cs.config.epochBlocks.toNat > 0 then cs.softState.height.toNat / cs.config.epochBlocks.toNat else 0
   let curReward := effectiveBlockReward cs.config cs.validatorSet cs.softState (cs.softState.height + 1)
-  s!"VERSION={nodeVersion} MODE={mode.toString} HEIGHT={cs.softState.height} EPOCH={epochNum} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} REWARD={curReward} MINTED={cs.softState.totalMinted} BURNED={cs.softState.totalBurned} PROPOSER_POOL={cs.softState.proposerRewardPool} STORAGE_POOL={cs.softState.storageRewardPool} TREASURY={cs.softState.treasuryBalance} MAX_SUPPLY={cs.config.maxSupply} UPG_VER={upgVer} UPG_HEIGHT={upgH} UPG_STAKE={upgStk} UPG_QUORUM={upgQ} UPG_WAITING={upgW} SUPPLY={totalSupply cs.softState cs.validatorSet} ROOT={formatHash (computeStateRoot cs.softState)}"
+  s!"VERSION={nodeVersion} MODE={mode.toString} HEIGHT={cs.softState.height} EPOCH={epochNum} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} REWARD={curReward} MINTED={cs.softState.totalMinted} BURNED={cs.softState.totalBurned} PROPOSER_POOL={cs.softState.proposerRewardPool} STORAGE_POOL={cs.softState.storageRewardPool} TREASURY={cs.softState.treasuryBalance} MAX_SUPPLY={cs.config.maxSupply} UPG_VER={upgVer} UPG_HEIGHT={upgH} UPG_STAKE={upgStk} UPG_QUORUM={upgQ} UPG_WAITING={upgW} SUPPLY={totalSupply cs.softState cs.validatorSet} CM_ROOT={formatHash cs.softState.commitmentRoot} NF_ROOT={formatHash cs.softState.nullifierRoot} ROOT={formatHash (computeStateRoot cs.softState)}"
 
 def pushRecentBlock (buf : Array Block) (blk : Block) (cap : Nat := 2048) : Array Block :=
   let next := buf.push blk
@@ -668,6 +668,32 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
           let db ← archiveBytesWritten
           pure s!"OK FINALIZED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
         | .error e => pure s!"ERR {repr e}"
+      | ["L3_DEPOSIT", depIdStr, amtStr] =>
+        match depIdStr.toNat?, amtStr.toNat? with
+        | some depId, some amtNat =>
+          let (outNote, _) ← mkEncryptedNote keys.bobVk.publicKey (UInt64.ofNat amtNat) s!"Arbitrum L3 USDC Deposit #{depId}"
+          let nf := blake2bHash (Crypto.pushUInt64LE "L3_USDC_DEP_V1".toUTF8 (UInt64.ofNat depId))
+          let u : PrivateTransferData := {
+            nullifiers := #[nf], outputNotes := #[outNote], fee := 1,
+            proof := ByteArray.empty, authPubKey := ⟨keys.aliceKp.publicKey⟩,
+            signature := zeroSig, disclosure := none
+          }
+          let tx : Transaction := .privateTransfer (signPrivateTransfer u keys.aliceKp.secretKey)
+          let leaderPk := (expectedProposer cs.config cs.validatorSet (cs.softState.height + 1) cs.softState.round).getD ⟨keys.valKps[0]!.publicKey⟩
+          let leaderSk := match keys.valKps.find? (fun kp => kp.publicKey == leaderPk.bytes) with
+            | some kp => kp.secretKey
+            | none => keys.valKps[0]!.secretKey
+          let nowNanos ← IO.monoNanosNow
+          match ← produceAndApplyStatelessIO cs.config cs.validatorSet cs.softState #[tx] (UInt64.ofNat (nowNanos / 1_000_000_000)) leaderSk 4 archiveFd true with
+          | .error e => pure s!"ERR {repr e}"
+          | .ok (blk, nextSoft) =>
+            cs := { cs with softState := nextSoft }
+            recentBlocks := pushRecentBlock recentBlocks blk
+            savePersistedStateAtomic statePath cs txCounter storageProofsPassed
+            let synced ← gossipToPeersAsync peers (encodeBlock blk)
+            let db ← archiveBytesWritten
+            pure s!"OK L3_DEPOSIT_MINTED DEP_ID={depId} PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
+        | _, _ => pure "ERR Invalid L3_DEPOSIT args"
       | ["SEND", amtStr] =>
         match amtStr.toNat? with
         | some amtNat =>

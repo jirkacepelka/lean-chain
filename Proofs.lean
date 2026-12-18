@@ -17,6 +17,7 @@ import Std.Data.HashMap.Lemmas
 import Types
 import State
 import Consensus
+import L3Proofs
 
 namespace LeanChain.Proofs
 

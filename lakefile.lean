@@ -40,7 +40,7 @@ extern_lib libleanchain_ffi pkg := do
 
 @[default_target]
 lean_lib LeanChain where
-  roots := #[`Crypto, `Network, `Storage, `Types, `State, `Consensus, `Proofs]
+  roots := #[`Crypto, `Network, `Storage, `Types, `State, `Consensus, `L3Proofs, `Proofs]
 
 @[default_target]
 lean_exe leanchain where

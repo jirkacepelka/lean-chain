@@ -1,0 +1,13 @@
+{
+  "network": "arbitrum-sepolia",
+  "chainId": 421614,
+  "l3ChainId": 42161401,
+  "rpcUrl": "https://sepolia-rollup.arbitrum.io/rpc",
+  "deployer": "0xEf4b5510E92777039e8d611616c3cFB3b716A427",
+  "usdc": "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+  "verifier": "0x759cDe7ae64Ae903FB9063636048fd582659F408",
+  "rollup": "0x860CF92BBD84B2a1aCBBb5E5cfD0925389b2078a",
+  "timelockDelaySec": 60,
+  "explorerUrl": "https://sepolia.arbiscan.io/address/0x860CF92BBD84B2a1aCBBb5E5cfD0925389b2078a",
+  "deployedAt": "2026-12-18T11:02:10.075Z"
+}
