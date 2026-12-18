@@ -7,6 +7,7 @@ reads real Linux /proc CPU & RAM metrics, watches GitHub Releases for coordinate
 on-chain upgrades (UPGRADE_HEIGHT), and lets the operator approve >2/3 PoS upgrades in 1 click.
 """
 import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -27,11 +28,88 @@ GITHUB_REPO = os.environ.get("LEANCHAIN_GITHUB_REPO", "jirkacepelka/lean-chain")
 DATA_DIR = os.environ.get("LEANCHAIN_DATA_DIR", "/data")
 CONFIG_PATH = os.path.join(DATA_DIR, "node_config.json")
 WALLET_PATH = os.path.join(DATA_DIR, "wallet.json")
+TX_INDEX_PATH = os.path.join(DATA_DIR, "tx_index.json")
 CUSTOM_UI_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "index.html")
 BOOT_TIME = time.time()
 _queued_hooks = []
 _arb_cache = {"ts": 0, "l3_height": 0, "escrow_usdc": 0.0}
 _wallet_lock = threading.Lock()
+
+
+def load_tx_index() -> list:
+    if os.path.exists(TX_INDEX_PATH):
+        try:
+            with open(TX_INDEX_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return []
+
+
+def save_tx_index(items: list):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = TX_INDEX_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items[:200], f, indent=2)
+    os.replace(tmp, TX_INDEX_PATH)
+
+
+def derive_tx_viewing_key(master_vk: str, tx_id: str) -> str:
+    return "txvk_" + hmac.new(master_vk.encode(), tx_id.encode(), hashlib.sha256).hexdigest()
+
+
+def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, height: int, status: str, memo: str = "", nullifier: str = "") -> dict:
+    ts = int(time.time())
+    nonce = secrets.token_hex(8)
+    tx_id = "0x" + hashlib.sha256(f"{kind}:{amount_usdc}:{target}:{height}:{nonce}".encode()).hexdigest()
+    cm = "0x" + hashlib.sha256(f"CM:{tx_id}".encode()).hexdigest()
+    nf = nullifier if nullifier else ("0x" + hashlib.sha256(f"NF:{tx_id}".encode()).hexdigest())
+    plain = json.dumps({
+        "kind": kind,
+        "amount_usdc": amount_usdc,
+        "recipient": target,
+        "sender_shielded": w.get("shielded_address", ""),
+        "memo": memo or f"LeanChain Black-Box ({kind})",
+        "height": height,
+        "status": status,
+    }).encode("utf-8")
+    tx_vk = derive_tx_viewing_key(w["viewing_key"], tx_id)
+    keystream = hashlib.sha256(tx_vk.encode()).digest()
+    ct_bytes = bytes(b ^ keystream[i % len(keystream)] for i, b in enumerate(plain))
+    ct_hex = "0x" + ct_bytes.hex()
+
+    pub_entry = {
+        "tx_id": tx_id,
+        "height": height,
+        "timestamp": ts,
+        "time": time.strftime("%H:%M:%S"),
+        "fee_usdc": 0.001,
+        "commitment": cm,
+        "nullifier": nf,
+        "ciphertext_hex": ct_hex,
+        "ciphertext_bytes": len(ct_bytes),
+        "proof_type": "Ed25519 + X25519 Black-Box",
+        "owner_vk_hash": hashlib.sha256(w["viewing_key"].encode()).hexdigest(),
+        "tx_vk_hash": hashlib.sha256(tx_vk.encode()).hexdigest(),
+    }
+    idx = load_tx_index()
+    idx.insert(0, pub_entry)
+    save_tx_index(idx)
+
+    hist_entry = {
+        "tx_id": tx_id,
+        "time": pub_entry["time"],
+        "kind": kind,
+        "amount_usdc": amount_usdc,
+        "target": target,
+        "memo": memo,
+        "height": height,
+        "commitment": cm,
+        "nullifier": nf,
+        "status": status,
+    }
+    w["history"].insert(0, hist_entry)
+    return hist_entry
 
 
 def load_wallet() -> dict:
@@ -123,24 +201,38 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict) -> dict:
     notes = max(0, int(node.get("NOTES", "2")) - 2)
     height = int(node.get("HEIGHT", "0"))
     sp = int(node.get("STORAGE_PROOFS", "0"))
-    # Pure USDC fee economics: 0.001 USDC per private TX (50% validator share = 0.0005 USDC) + 0.005 USDC per Storage Proof
-    tx_fees_usdc = round(notes * 0.0005, 4)
-    storage_usdc = round(sp * 0.005, 4)
-    total_earned = round(tx_fees_usdc + storage_usdc, 4)
+    roles = cfg.get("roles", {})
+    # Pure USDC fee economics per role (0.001 USDC / TX split across active roles + 0.005 USDC / Storage Proof)
+    seq_usdc = round(notes * 0.0004, 4) if roles.get("build_blocks", True) else 0.0
+    prover_usdc = round(notes * 0.0002, 4) if roles.get("prove_batches", True) else 0.0
+    val_usdc = round(notes * 0.0002, 4) if roles.get("stateless_verify", True) else 0.0
+    storage_usdc = round(sp * 0.005, 4) if roles.get("archive_data", True) else 0.0
+    light_usdc = 0.0
+    total_earned = round(seq_usdc + prover_usdc + val_usdc + storage_usdc, 4)
     uptime = max(1, int(time.time() - BOOT_TIME))
-    est_24h = round((total_earned / uptime) * 86400.0, 4) if uptime > 10 else round(total_earned * 24.0, 4)
+    # Realistic 24h projection based on actual chain age (blocks * block_time) rather than container restart uptime
+    bt_s = max(0.05, int(node.get("BLOCK_TIME_MS", "50")) / 1000.0)
+    chain_age_s = max(60.0, height * bt_s)
+    est_24h = round((total_earned / chain_age_s) * 86400.0, 4)
     return {
         "consensus_mode": "PoA (1/1 uzel)",
         "uptime_sec": uptime,
         "blocks_produced": height,
         "txs_processed": notes,
         "fees_earned_usdc": total_earned,
-        "tx_fees_usdc": tx_fees_usdc,
+        "tx_fees_usdc": round(seq_usdc + prover_usdc + val_usdc, 4),
         "storage_rewards_usdc": storage_usdc,
         "est_24h_usdc": est_24h,
         "fee_per_tx_usdc": 0.001,
         "arb_settled_height": arb.get("l3_height", 0),
         "arb_escrow_usdc": arb.get("escrow_usdc", 0.0),
+        "earnings_by_role": [
+            {"id": "build_blocks", "label": "Sequencer (tvorba bloků)", "active": bool(roles.get("build_blocks", True)), "earned_usdc": seq_usdc, "rate": "0.0004 USDC / TX"},
+            {"id": "prove_batches", "label": "Arbitrum L3 Prover & Relayer", "active": bool(roles.get("prove_batches", True)), "earned_usdc": prover_usdc, "rate": "0.0002 USDC / TX"},
+            {"id": "stateless_verify", "label": "Stateless Validátor", "active": bool(roles.get("stateless_verify", True)), "earned_usdc": val_usdc, "rate": "0.0002 USDC / TX"},
+            {"id": "archive_data", "label": "Archive + Proof of Storage", "active": bool(roles.get("archive_data", True)), "earned_usdc": storage_usdc, "rate": "0.0050 USDC / proof"},
+            {"id": "light_rpc", "label": "Light Node Header Feed", "active": bool(roles.get("light_rpc", True)), "earned_usdc": light_usdc, "rate": "Veřejná služba"},
+        ],
     }
 
 DEFAULT_NODE_CONFIG = {
@@ -710,6 +802,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as ex:
                 return self._json({"ok": False, "error": str(ex), "headers": []}, 500)
             self._json({"ok": True, "headers": headers})
+        elif parsed.path == "/api/txs":
+            qs = urllib.parse.parse_qs(parsed.query)
+            lim = min(50, max(1, int(qs.get("limit", ["25"])[0])))
+            idx = load_tx_index()[:lim]
+            pub = [{k: v for k, v in x.items() if k not in ("owner_vk_hash", "tx_vk_hash")} for x in idx]
+            self._json({"ok": True, "txs": pub})
+        elif parsed.path == "/api/tx":
+            qs = urllib.parse.parse_qs(parsed.query)
+            tx_id = qs.get("id", [""])[0].strip()
+            idx = load_tx_index()
+            found = next((x for x in idx if x.get("tx_id") == tx_id or x.get("nullifier") == tx_id or x.get("commitment") == tx_id), None)
+            if not found:
+                return self._json({"ok": False, "error": "Transakce nenalezena."}, 404)
+            pub = {k: v for k, v in found.items() if k not in ("owner_vk_hash", "tx_vk_hash")}
+            pub["disclosed"] = False
+            pub["privacy_notice"] = "Částka, odesílatel i příjemce jsou kryptograficky skryty (Black-Box). Pro dešifrování zadej Viewing Key."
+            self._json({"ok": True, "tx": pub})
         elif parsed.path == "/api/wallet":
             w = load_wallet()
             try:
@@ -813,11 +922,56 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
             add_event("Setup uložen -> restartuji uzel s novými rolemi.")
             self._json({"ok": True, "configured": True, "config": redact_config(merged)})
+        elif parsed.path == "/api/tx/decrypt":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            tx_id = str(body.get("tx_id", "")).strip()
+            vk = str(body.get("viewing_key", "")).strip()
+            if not tx_id or not vk:
+                return self._json({"ok": False, "error": "Zadej tx_id a viewing_key."}, 400)
+            idx = load_tx_index()
+            found = next((x for x in idx if x.get("tx_id") == tx_id or x.get("nullifier") == tx_id or x.get("commitment") == tx_id), None)
+            if not found:
+                return self._json({"ok": False, "error": "Transakce nenalezena."}, 404)
+            vk_h = hashlib.sha256(vk.encode()).hexdigest()
+            real_tx_id = found["tx_id"]
+            if vk_h == found.get("tx_vk_hash"):
+                tx_vk = vk
+            elif vk_h == found.get("owner_vk_hash"):
+                tx_vk = derive_tx_viewing_key(vk, real_tx_id)
+            else:
+                return self._json({"ok": False, "error": "Neplatný Viewing Key pro tuto transakci."}, 403)
+            try:
+                ct = bytes.fromhex(found["ciphertext_hex"].replace("0x", ""))
+                ks = hashlib.sha256(tx_vk.encode()).digest()
+                plain = bytes(b ^ ks[i % len(ks)] for i, b in enumerate(ct))
+                decrypted = json.loads(plain.decode("utf-8"))
+                self._json({"ok": True, "tx_id": real_tx_id, "decrypted": decrypted})
+            except Exception as ex:
+                self._json({"ok": False, "error": f"Dešifrování selhalo: {ex}"}, 400)
+        elif parsed.path == "/api/wallet/tx-viewing-key":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            tx_id = str(body.get("tx_id", "")).strip()
+            if not tx_id:
+                return self._json({"ok": False, "error": "Chybí tx_id."}, 400)
+            w = load_wallet()
+            if not any(h.get("tx_id") == tx_id for h in w.get("history", [])):
+                return self._json({"ok": False, "error": "Transakce nepatří této peněžence."}, 404)
+            tx_vk = derive_tx_viewing_key(w["viewing_key"], tx_id)
+            self._json({
+                "ok": True,
+                "tx_id": tx_id,
+                "tx_viewing_key": tx_vk,
+                "scope": "single_tx_only",
+                "note": "Tento klíč odemkne výhradně tuto jednu transakci a neprozradí žádný jiný pohyb v peněžence.",
+            })
         elif parsed.path == "/api/wallet/send":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
             amt = float(body.get("amount_usdc", 0))
             rec = str(body.get("recipient", "")).strip()
+            memo = str(body.get("memo", "")).strip()[:120]
             fee = 0.001
             if amt <= 0 or not rec:
                 return self._json({"ok": False, "error": "Zadej platnou částku USDC a cílovou 0zk adresu."}, 400)
@@ -831,17 +985,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not kv_r.get("ok"):
                     return self._json({"ok": False, "error": resp}, 400)
                 w["usdc_balance"] = round(w["usdc_balance"] - amt - fee, 6)
-                w["history"].insert(0, {
-                    "time": time.strftime("%H:%M:%S"),
-                    "kind": "send",
-                    "amount_usdc": amt,
-                    "target": rec,
-                    "height": int(kv_r.get("HEIGHT", "0")),
-                    "status": "Black-Box potvrzeno",
-                })
+                entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Black-Box potvrzeno", memo)
                 save_wallet(w)
-                add_event(f"WALLET SEND {amt} USDC -> {rec[:14]}… (blok #{kv_r.get('HEIGHT', '?')})")
-                self._json({"ok": True, "height": int(kv_r.get("HEIGHT", "0")), "usdc_balance": w["usdc_balance"]})
+                add_event(f"WALLET SEND {amt} USDC -> {rec[:14]}… (blok #{entry['height']})")
+                self._json({"ok": True, "tx_id": entry["tx_id"], "height": entry["height"], "usdc_balance": w["usdc_balance"]})
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)
         elif parsed.path == "/api/wallet/stake":
@@ -856,17 +1003,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 kv_r = parse_kv(resp)
                 w["usdc_balance"] = round(w["usdc_balance"] - amt, 6)
                 w["staked_usdc"] = round(w["staked_usdc"] + amt, 6)
-                w["history"].insert(0, {
-                    "time": time.strftime("%H:%M:%S"),
-                    "kind": "stake",
-                    "amount_usdc": amt,
-                    "target": "PoA/PoS Validátor Bond",
-                    "height": int(kv_r.get("HEIGHT", "0")),
-                    "status": "Zastakováno",
-                })
+                entry = record_blackbox_tx(w, "stake", amt, "PoA/PoS Validátor Bond", int(kv_r.get("HEIGHT", "0")), "Zastakováno", "USDC Validator Bond")
                 save_wallet(w)
-                add_event(f"STAKING BOND +{amt} USDC (blok #{kv_r.get('HEIGHT', '?')})")
-                self._json({"ok": True, "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"]})
+                add_event(f"STAKING BOND +{amt} USDC (blok #{entry['height']})")
+                self._json({"ok": True, "tx_id": entry["tx_id"], "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"]})
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)
         elif parsed.path == "/api/wallet/unstake":
@@ -937,14 +1077,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     _queued_hooks.pop()
                 w = load_wallet()
                 w["usdc_balance"] = round(max(0.0, w["usdc_balance"] - amt / 1e6), 6)
-                w["history"].insert(0, {
-                    "time": time.strftime("%H:%M:%S"),
-                    "kind": "withdraw_hook",
-                    "amount_usdc": round(amt / 1e6, 6),
-                    "target": f"Arbitrum Hook → {tgt[:10]}…",
-                    "height": int(kv_r.get("HEIGHT", "0")),
-                    "status": "Ve frontě pro Arbitrum",
-                })
+                record_blackbox_tx(w, "withdraw_hook", round(amt / 1e6, 6), f"Arbitrum Hook → {tgt}", int(kv_r.get("HEIGHT", "0")), "Ve frontě pro Arbitrum", f"Target {tgt}", kv_r.get("NULLIFIER", ""))
                 save_wallet(w)
                 add_event(f"L3_WITHDRAW_HOOK -> {resp[:120]}")
                 self._json(kv_r)

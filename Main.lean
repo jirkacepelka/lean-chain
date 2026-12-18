@@ -398,10 +398,16 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
   let mut exitCode : UInt32 := 0
 
   if let some snap ← loadPersistedState statePath then
+    -- Keep single-node 1/1 PoA validatorSet (`cs0.validatorSet`) and ensure micro-USDC privateSupply headroom on migration
+    let migratedSoft :=
+      if snap.softState.privateSupply < 10_000_000 then
+        { snap.softState with privateSupply := 150_000_000 }
+      else
+        snap.softState
     cs := {
       cs0 with
-      validatorSet := snap.validatorSet,
-      softState := snap.softState,
+      validatorSet := cs0.validatorSet,
+      softState := migratedSoft,
       finalizedState := snap.finalizedState,
       finalizedHeight := snap.finalizedHeight
     }
