@@ -1757,7 +1757,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with open(dp + ".tmp", "w") as f:
                 json.dump(deps[:50], f, indent=2)
             os.replace(dp + ".tmp", dp)
-            add_event(f"CCTP DEPOSIT {entry['amount_usdc']} USDC z {src_chain} (čeká na Circle atestaci)")
+            # If this node has no local L3 relayer, forward CCTP deposit to peer relayer automatically!
+            _, cfg_dep = load_node_config()
+            if not (cfg_dep.get("roles", {}).get("prove_batches") and cfg_dep.get("l3", {}).get("signer_key")):
+                def _fwd_dep():
+                    pl = json.dumps(body).encode("utf-8")
+                    for base in peer_http_urls(cfg_dep):
+                        try:
+                            req = urllib.request.Request(f"{base}/api/l3/cctp/deposit", data=pl, headers={"Content-Type": "application/json"})
+                            urllib.request.urlopen(req, timeout=4.0).read()
+                        except Exception:
+                            pass
+                threading.Thread(target=_fwd_dep, daemon=True).start()
+            add_event(f"CCTP DEPOSIT {entry['amount_usdc']} USDC from {src_chain} (awaiting Circle attestation)")
             self._json({"ok": True, "deposit": entry})
         elif parsed.path == "/api/l3/cctp/claimed":
             n = int(self.headers.get("Content-Length", "0"))

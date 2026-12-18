@@ -3361,8 +3361,8 @@ async function claimCctpWithdraw(w,btn){
  refreshWallet()
 }
 const dismissedCctp=new Set(JSON.parse(sessionStorage.getItem('lc_cctp_dismissed')||'[]'))
-let activeModalTransfer=null
-function dismissCctp(id){dismissedCctp.add(id);try{sessionStorage.setItem('lc_cctp_dismissed',JSON.stringify([...dismissedCctp].slice(-40)))}catch{};if(wallet)renderCctpDock(wallet)}
+let activeModalTransfer=null,lastDockHtml=''
+function dismissCctp(id){dismissedCctp.add(id);lastDockHtml='';try{sessionStorage.setItem('lc_cctp_dismissed',JSON.stringify([...dismissedCctp].slice(-40)))}catch{};if(wallet)renderCctpDock(wallet);else{const d=$('cctpDock');if(d)d.hidden=true}}
 function showProgressModal(title,subtitle,pct,steps,linksHtml){
  activeModalTransfer={title,subtitle,pct,steps,linksHtml}
  panel(title,`<div class="stack">
@@ -3392,11 +3392,11 @@ function renderCctpDock(w){
  // 2. Active & recent CCTP deposits
  for(const d of (w.cctp_deposits||[]).slice(0,3)){
   const id='dep:'+d.tx_hash
-  if(d.status==='completed'&&dismissedCctp.has(id))continue
+  if(dismissedCctp.has(id))continue
   const done=d.status==='completed',pct=done?100:60
   const ch=BRIDGE_CHAINS[d.source_chain]
   cards.push(`<div class="cctpCard">
-   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Deposit ${cash(d.amount_usdc)} · ${esc(ch?.name||d.source_chain)}</span>${done?`<button class="cctpClose" data-dismiss="${esc(id)}" title="Dismiss">×</button>`:`<span class="tag">CCTP V2</span>`}</div>
+   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Deposit ${cash(d.amount_usdc)} · ${esc(ch?.name||d.source_chain)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Hide">×</button></div>
    <div class="cctpBar"><div class="cctpFill ${done?'done':''}" style="width:${pct}%"></div></div>
    <div class="cctpSteps"><span class="on">1. Burned</span><span class="on">2. Circle Attestation</span><span class="${done?'on':''}">3. Escrow 1:1</span></div>
    <div class="cctpLinks">
@@ -3409,14 +3409,14 @@ function renderCctpDock(w){
   if(!x.dest_chain||x.dest_chain==='arbitrum-sepolia')continue
   const id='wd:'+(x.nullifier||x.cctp_burn_tx||x.time)
   const st=x.cctp_status||'queued'
-  if(st==='completed'&&dismissedCctp.has(id))continue
+  if(dismissedCctp.has(id))continue
   const done=st==='completed',claim=st==='ready_to_claim',att=st==='attesting'
   const pct=done?100:claim?85:att?60:25
   const ch=BRIDGE_CHAINS[x.dest_chain]
   const claimIdx=claim?(claimMap.push(x)-1):-1
   const statusTxt=done?'Delivered ✓':claim?'Ready to Claim':att?'Circle Attestation…':'Queued on L3'
   cards.push(`<div class="cctpCard">
-   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Withdraw ${cash(x.amount_usdc)} → ${esc(ch?.name||x.dest_chain)}</span>${done?`<button class="cctpClose" data-dismiss="${esc(id)}" title="Dismiss">×</button>`:`<span class="tag">${esc(statusTxt)}</span>`}</div>
+   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Withdraw ${cash(x.amount_usdc)} → ${esc(ch?.name||x.dest_chain)}</span><div class="row"><span class="tag">${esc(statusTxt)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Hide">×</button></div></div>
    <div class="cctpBar"><div class="cctpFill ${done?'done':''}" style="width:${pct}%"></div></div>
    <div class="cctpSteps"><span class="on">1. L3 Queue</span><span class="${att||claim||done?'on':''}">2. Circle CCTP</span><span class="${done?'on':''}">3. Delivered</span></div>
    <div class="cctpLinks">
@@ -3424,8 +3424,11 @@ function renderCctpDock(w){
     ${claim?`<button class="primary tiny" data-dock-claim="${claimIdx}">Claim USDC</button>`:(x.dest_tx&&ch?`<a target="_blank" rel="noopener noreferrer" href="${ch.explorer}/tx/${esc(x.dest_tx)}">${esc(ch.name.split(' ')[0])}Scan ↗</a>`:(done?'<small class="muted">Completed</small>':''))}
    </div></div>`)
  }
+ const nextHtml=cards.join('')
  dock.hidden=!cards.length
- dock.innerHTML=cards.join('')
+ if(nextHtml===lastDockHtml)return
+ lastDockHtml=nextHtml
+ dock.innerHTML=nextHtml
  dock.querySelectorAll('[data-dismiss]').forEach(b=>b.onclick=()=>dismissCctp(b.dataset.dismiss))
  dock.querySelectorAll('[data-dock-claim]').forEach(b=>{const wd=claimMap[Number(b.dataset.dockClaim)];b.onclick=()=>action(b,()=>claimCctpWithdraw(wd,b),'alert')})
 }
