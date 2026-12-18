@@ -892,18 +892,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 node = {}
             _, cfg = load_node_config()
             arb = get_arb_l3_state(cfg)
-            # Enforce strict 1:1 Arbitrum Escrow conservation: balance + staked + pending_fee_pool === live Arbitrum Escrow!
+            # Enforce strict 1:1 Arbitrum Escrow conservation:
+            # balance + staked + pending_fee_pool + unsettled_pending_withdrawals === live Arbitrum Escrow!
             escrow_cap = round(float(arb.get("escrow_usdc", 0.0)), 6)
             fee_pool = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
+            cctp_wds_all = []
+            try:
+                wp = os.path.join(DATA_DIR, "pending_withdrawals.json")
+                if os.path.exists(wp):
+                    cctp_wds_all = json.load(open(wp))
+            except Exception:
+                pass
+            pending_wd_usdc = round(sum(float(x.get("amount_usdc", 0.0)) for x in cctp_wds_all if not x.get("settled")), 6)
+            effective_cap = round(max(0.0, escrow_cap - pending_wd_usdc), 6)
             total_local = round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)) + fee_pool, 6)
-            if total_local > escrow_cap + 0.000001:
-                w["fee_pool_usdc"] = min(fee_pool, escrow_cap)
-                rem = round(max(0.0, escrow_cap - w["fee_pool_usdc"]), 6)
+            if total_local > effective_cap + 0.000001:
+                w["fee_pool_usdc"] = min(fee_pool, effective_cap)
+                rem = round(max(0.0, effective_cap - w["fee_pool_usdc"]), 6)
                 w["staked_usdc"] = min(float(w.get("staked_usdc", 0.0)), rem)
                 w["usdc_balance"] = round(max(0.0, rem - w["staked_usdc"]), 6)
                 save_wallet(w)
-            elif escrow_cap > total_local + 0.000001:
-                diff = round(escrow_cap - total_local, 6)
+            elif effective_cap > total_local + 0.000001:
+                diff = round(effective_cap - total_local, 6)
                 w["usdc_balance"] = round(float(w.get("usdc_balance", 0.0)) + diff, 6)
                 record_blackbox_tx(w, "deposit", diff, "Arbitrum Sepolia Escrow (1:1)", int(node.get("HEIGHT", "0")), "Kryto 1:1 na Arbitru", "Real Arbitrum Sepolia USDC deposit")
                 save_wallet(w)
