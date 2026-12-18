@@ -149,6 +149,98 @@ def save_wallet(w: dict):
         os.replace(tmp, WALLET_PATH)
 
 
+P2P_NOTES_PATH = os.path.join(DATA_DIR, "p2p_notes.json")
+
+
+def load_p2p_notes() -> list:
+    try:
+        if os.path.exists(P2P_NOTES_PATH):
+            return json.load(open(P2P_NOTES_PATH, "r", encoding="utf-8"))
+    except Exception:
+        pass
+    return []
+
+
+def store_p2p_note(note: dict):
+    notes = load_p2p_notes()
+    if any(n.get("tx_id") == note.get("tx_id") for n in notes):
+        return
+    notes.insert(0, note)
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with open(P2P_NOTES_PATH + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(notes[:500], f, indent=2)
+    os.replace(P2P_NOTES_PATH + ".tmp", P2P_NOTES_PATH)
+
+
+def peer_http_urls(cfg: dict) -> list:
+    urls = []
+    raw_peers = list(cfg.get("peers") or [])
+    env_p = os.environ.get("LEANCHAIN_PEERS", "").strip()
+    if env_p:
+        raw_peers.extend([x.strip() for x in env_p.split(",") if x.strip()])
+    for p in raw_peers:
+        if p.startswith("http://") or p.startswith("https://"):
+            u = p.rstrip("/")
+        else:
+            host = p.split(":")[0]
+            u = f"http://{host}:18080"
+        if u not in urls:
+            urls.append(u)
+    return urls
+
+
+def credit_incoming_note(w: dict, note: dict, fallback_height: int) -> bool:
+    tx_id = str(note.get("tx_id", "")).strip()
+    rec = str(note.get("recipient", "")).strip()
+    amt = round(float(note.get("amount_usdc", 0.0)), 6)
+    if not tx_id or amt <= 0 or rec != w.get("shielded_address"):
+        return False
+    seen = set(w.get("received_tx_ids") or [])
+    if tx_id in seen:
+        return False
+    seen.add(tx_id)
+    w["received_tx_ids"] = list(seen)[-500:]
+    w["usdc_balance"] = round(float(w.get("usdc_balance", 0.0)) + amt, 6)
+    memo = str(note.get("memo", "") or "Příchozí soukromý 0zk převod")[:120]
+    h = int(note.get("height") or fallback_height or 0)
+    record_blackbox_tx(w, "deposit", amt, "Příchozí 0zk převod", h, "Přijato (Black-Box)", memo)
+    save_wallet(w)
+    add_event(f"RECEIVED 0zk TRANSFER +{amt} USDC ({tx_id[:12]}…)")
+    return True
+
+
+def sync_incoming_p2p_notes(w: dict, cfg: dict, height: int):
+    # 1. Check local mailbox
+    my_addr = w.get("shielded_address", "")
+    if not my_addr:
+        return
+    for n in load_p2p_notes():
+        if n.get("recipient") == my_addr:
+            credit_incoming_note(w, n, height)
+    # 2. Poll peer HTTP mailboxes (NAT/firewall-friendly!)
+    for base in peer_http_urls(cfg):
+        try:
+            url = f"{base}/api/p2p/inbox?recipient={urllib.parse.quote(my_addr)}"
+            with urllib.request.urlopen(url, timeout=1.5) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            for n in data.get("notes") or []:
+                credit_incoming_note(w, n, height)
+        except Exception:
+            pass
+
+
+def relay_p2p_note_async(note: dict, cfg: dict):
+    def _send():
+        body = json.dumps(note).encode("utf-8")
+        for base in peer_http_urls(cfg):
+            try:
+                req = urllib.request.Request(f"{base}/api/p2p/note", data=body, headers={"Content-Type": "application/json"})
+                urllib.request.urlopen(req, timeout=2.0).read()
+            except Exception:
+                pass
+    threading.Thread(target=_send, daemon=True).start()
+
+
 def eth_call_uint(rpc_url: str, to_addr: str, selector: str) -> int:
     payload = json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": "eth_call",
@@ -892,8 +984,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 node = {}
             _, cfg = load_node_config()
             arb = get_arb_l3_state(cfg)
-            # Enforce strict 1:1 Arbitrum Escrow conservation:
-            # balance + staked + pending_fee_pool + unsettled_pending_withdrawals === live Arbitrum Escrow!
+            # Strict 1:1 Arbitrum Escrow delta tracking (multi-wallet safe!):
+            # Only credit a wallet when Arbitrum Escrow ACTUALLY INCREASES (new real deposit on-chain),
+            # NEVER undo an outgoing 0zk transfer to another wallet!
             escrow_cap = round(float(arb.get("escrow_usdc", 0.0)), 6)
             fee_pool = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
             cctp_wds_all = []
@@ -903,19 +996,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     cctp_wds_all = json.load(open(wp))
             except Exception:
                 pass
-            pending_wd_usdc = round(sum(float(x.get("amount_usdc", 0.0)) for x in cctp_wds_all if not x.get("settled")), 6)
-            effective_cap = round(max(0.0, escrow_cap - pending_wd_usdc), 6)
-            total_local = round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)) + fee_pool, 6)
-            if total_local > effective_cap + 0.000001:
-                w["fee_pool_usdc"] = min(fee_pool, effective_cap)
-                rem = round(max(0.0, effective_cap - w["fee_pool_usdc"]), 6)
+            is_l3_node = bool(cfg.get("l3", {}).get("enabled", False) and cfg.get("roles", {}).get("prove_batches", False))
+            if "last_seen_escrow_usdc" not in w:
+                w["last_seen_escrow_usdc"] = escrow_cap
+                save_wallet(w)
+            else:
+                prev_esc = round(float(w.get("last_seen_escrow_usdc", escrow_cap)), 6)
+                if is_l3_node and escrow_cap > prev_esc + 0.000001:
+                    diff = round(escrow_cap - prev_esc, 6)
+                    w["usdc_balance"] = round(float(w.get("usdc_balance", 0.0)) + diff, 6)
+                    w["last_seen_escrow_usdc"] = escrow_cap
+                    record_blackbox_tx(w, "deposit", diff, "Arbitrum Sepolia Escrow (1:1)", int(node.get("HEIGHT", "0")), "Kryto 1:1 na Arbitru", "Real Arbitrum Sepolia USDC deposit")
+                    save_wallet(w)
+                elif abs(escrow_cap - prev_esc) > 0.000001:
+                    w["last_seen_escrow_usdc"] = escrow_cap
+                    save_wallet(w)
+            # Pull any incoming P2P 0zk transfers from configured peer hub(s)
+            sync_incoming_p2p_notes(w, cfg, int(node.get("HEIGHT", "0")))
+            # Hard upper cap: single wallet can still never exceed total live Arbitrum Escrow
+            if escrow_cap > 0 and round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)) + fee_pool, 6) > escrow_cap + 0.000001:
+                w["fee_pool_usdc"] = min(fee_pool, escrow_cap)
+                rem = round(max(0.0, escrow_cap - w["fee_pool_usdc"]), 6)
                 w["staked_usdc"] = min(float(w.get("staked_usdc", 0.0)), rem)
                 w["usdc_balance"] = round(max(0.0, rem - w["staked_usdc"]), 6)
-                save_wallet(w)
-            elif effective_cap > total_local + 0.000001:
-                diff = round(effective_cap - total_local, 6)
-                w["usdc_balance"] = round(float(w.get("usdc_balance", 0.0)) + diff, 6)
-                record_blackbox_tx(w, "deposit", diff, "Arbitrum Sepolia Escrow (1:1)", int(node.get("HEIGHT", "0")), "Kryto 1:1 na Arbitru", "Real Arbitrum Sepolia USDC deposit")
                 save_wallet(w)
             vstats = compute_validator_stats(node, cfg, arb, w)
             pending_rew = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
@@ -962,6 +1065,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "cctp_withdrawals": cctp_wds,
                 "history": w.get("history", [])[:30],
             })
+        elif parsed.path == "/api/p2p/inbox":
+            qs = urllib.parse.parse_qs(parsed.query)
+            rec = qs.get("recipient", [""])[0].strip()
+            notes = [n for n in load_p2p_notes() if not rec or n.get("recipient") == rec][:50]
+            self._json({"ok": True, "notes": notes})
         elif parsed.path == "/api/validators":
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
@@ -1137,6 +1245,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "scope": "single_tx_only",
                 "note": "Tento klíč odemkne výhradně tuto jednu transakci a neprozradí žádný jiný pohyb v peněžence.",
             })
+        elif parsed.path == "/api/p2p/note":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            tx_id = str(body.get("tx_id", "")).strip()
+            rec = str(body.get("recipient", "")).strip()
+            amt = round(float(body.get("amount_usdc", 0.0)), 6)
+            if not tx_id or not rec or amt <= 0:
+                return self._json({"ok": False, "error": "Neplatná P2P poznámka."}, 400)
+            note = {
+                "tx_id": tx_id,
+                "recipient": rec,
+                "amount_usdc": amt,
+                "memo": str(body.get("memo", ""))[:120],
+                "height": int(body.get("height", 0)),
+                "time": time.strftime("%H:%M:%S"),
+            }
+            store_p2p_note(note)
+            w = load_wallet()
+            credited = credit_incoming_note(w, note, note["height"])
+            self._json({"ok": True, "credited": credited})
         elif parsed.path == "/api/validators/config":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
@@ -1178,6 +1306,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 w["total_fees_collected_usdc"] = round(float(w.get("total_fees_collected_usdc", 0.0)) + fee, 6)
                 entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Black-Box potvrzeno", memo)
                 save_wallet(w)
+                p2p_note = {
+                    "tx_id": entry["tx_id"],
+                    "recipient": rec,
+                    "amount_usdc": round(amt, 6),
+                    "memo": memo,
+                    "height": entry["height"],
+                    "time": entry["time"],
+                }
+                store_p2p_note(p2p_note)
+                credit_incoming_note(w, p2p_note, entry["height"])
+                relay_p2p_note_async(p2p_note, cfg)
                 add_event(f"WALLET SEND {amt} USDC (fee {fee}) -> {rec[:14]}… (blok #{entry['height']})")
                 self._json({"ok": True, "tx_id": entry["tx_id"], "height": entry["height"], "usdc_balance": w["usdc_balance"], "fee_usdc": fee})
             except Exception as ex:
