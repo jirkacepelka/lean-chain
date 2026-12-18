@@ -528,15 +528,18 @@ def get_pos_validators(node: dict, cfg: dict, w: dict, vstats: dict) -> list:
         except Exception:
             pass
     net_stake = sum(v["total_stake_usdc"] for v in vals)
-    est_24h = float(vstats.get("est_24h_usdc", 0.0))
+    net_fees = sum(float(v.get("fees_earned_usdc", 0.0)) for v in vals)
+    bt_s = max(0.05, int(node.get("BLOCK_TIME_MS", "50") or "50") / 1000.0)
+    chain_age_s = max(60.0, int(node.get("HEIGHT", "0") or "0") * bt_s)
+    net_est_24h = (net_fees / chain_age_s) * 86400.0 if net_fees > 0 else 0.0
     for v in vals:
         if net_stake > 0:
             v["epoch_chance_pct"] = round((v["total_stake_usdc"] / net_stake) * 100.0, 2)
         else:
             v["epoch_chance_pct"] = round(100.0 / len(vals), 2) if vals else 0.0
         delegator_share = max(0.0, 1.0 - v["commission_pct"] / 100.0)
-        if v["total_stake_usdc"] > 0 and est_24h > 0:
-            v["real_apy_pct"] = round((est_24h * (v["epoch_chance_pct"] / 100.0) * delegator_share * 365.0 / v["total_stake_usdc"]) * 100.0, 2)
+        if v["total_stake_usdc"] > 0 and net_est_24h > 0:
+            v["real_apy_pct"] = round((net_est_24h * (v["epoch_chance_pct"] / 100.0) * delegator_share * 365.0 / v["total_stake_usdc"]) * 100.0, 2)
         else:
             v["real_apy_pct"] = 0.0
     return vals
