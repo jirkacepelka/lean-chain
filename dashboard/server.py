@@ -334,10 +334,14 @@ def trustless_sync_snapshot(cfg: dict) -> dict:
             snap_h = int.from_bytes(payload[8:16], "little")
             snap_cm = "0x" + payload[56:88].hex().lower()
             snap_nf = "0x" + payload[88:120].hex().lower()
+            snap_cm16 = "0x" + ("0" * 32) + payload[56:72].hex().lower()
+            snap_nf16 = "0x" + ("0" * 32) + payload[88:104].hex().lower()
             if snap_h < arb_h:
                 add_event(f"TRUSTLESS REJECTED {base}: zastaralá výška #{snap_h} < Arbitrum #{arb_h}!")
                 continue
-            if snap_cm != arb_cm or snap_nf != arb_nf:
+            cm_ok = (snap_cm == arb_cm) or (snap_cm16 == arb_cm)
+            nf_ok = (snap_nf == arb_nf) or (snap_nf16 == arb_nf)
+            if not cm_ok or not nf_ok:
                 add_event(f"TRUSTLESS REJECTED {base}: kořeny snapshotu neodpovídají Arbitrum Sepolia!")
                 continue
             state_dst = os.path.join(DATA_DIR, "archive.bin.state")
