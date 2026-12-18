@@ -125,6 +125,8 @@ def load_wallet() -> dict:
             "viewing_key": "vk_" + secrets.token_hex(32),
             "usdc_balance": 0.0,
             "staked_usdc": 0.0,
+            "fee_pool_usdc": 0.0,
+            "total_fees_collected_usdc": 0.0,
             "claimed_rewards_usdc": 0.0,
             "synced_deposits": 0,
             "history": [],
@@ -189,40 +191,40 @@ def get_arb_l3_state(cfg: dict) -> dict:
     return dict(_arb_cache)
 
 
-def compute_validator_stats(node: dict, cfg: dict, arb: dict) -> dict:
+def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict = None) -> dict:
     notes = max(0, int(node.get("NOTES", "2")) - 2)
     height = int(node.get("HEIGHT", "0"))
-    sp = int(node.get("STORAGE_PROOFS", "0"))
     roles = cfg.get("roles", {})
-    # Pure USDC fee economics per role (0.001 USDC / TX split across active roles + 0.005 USDC / Storage Proof)
-    seq_usdc = round(notes * 0.0004, 4) if roles.get("build_blocks", True) else 0.0
-    prover_usdc = round(notes * 0.0002, 4) if roles.get("prove_batches", True) else 0.0
-    val_usdc = round(notes * 0.0002, 4) if roles.get("stateless_verify", True) else 0.0
-    storage_usdc = round(sp * 0.005, 4) if roles.get("archive_data", True) else 0.0
+    w = wallet_data if wallet_data is not None else load_wallet()
+    # Zero-inflation 1:1 USDC economics: rewards come EXCLUSIVELY from real USDC TX fees collected!
+    real_fees = round(float(w.get("total_fees_collected_usdc", 0.0)), 6)
+    seq_usdc = round(real_fees * 0.40, 6) if roles.get("build_blocks", True) else 0.0
+    prover_usdc = round(real_fees * 0.20, 6) if roles.get("prove_batches", True) else 0.0
+    val_usdc = round(real_fees * 0.20, 6) if roles.get("stateless_verify", True) else 0.0
+    storage_usdc = round(real_fees * 0.20, 6) if roles.get("archive_data", True) else 0.0
     light_usdc = 0.0
-    total_earned = round(seq_usdc + prover_usdc + val_usdc + storage_usdc, 4)
+    total_earned = round(seq_usdc + prover_usdc + val_usdc + storage_usdc, 6)
     uptime = max(1, int(time.time() - BOOT_TIME))
-    # Realistic 24h projection based on actual chain age (blocks * block_time) rather than container restart uptime
     bt_s = max(0.05, int(node.get("BLOCK_TIME_MS", "50")) / 1000.0)
     chain_age_s = max(60.0, height * bt_s)
-    est_24h = round((total_earned / chain_age_s) * 86400.0, 4)
+    est_24h = round((total_earned / chain_age_s) * 86400.0, 4) if total_earned > 0 else 0.0
     return {
         "consensus_mode": "PoA (1/1 uzel)",
         "uptime_sec": uptime,
         "blocks_produced": height,
         "txs_processed": notes,
         "fees_earned_usdc": total_earned,
-        "tx_fees_usdc": round(seq_usdc + prover_usdc + val_usdc, 4),
+        "tx_fees_usdc": round(seq_usdc + prover_usdc + val_usdc, 6),
         "storage_rewards_usdc": storage_usdc,
         "est_24h_usdc": est_24h,
         "fee_per_tx_usdc": 0.001,
         "arb_settled_height": arb.get("l3_height", 0),
         "arb_escrow_usdc": arb.get("escrow_usdc", 0.0),
         "earnings_by_role": [
-            {"id": "build_blocks", "label": "Sequencer (tvorba bloků)", "active": bool(roles.get("build_blocks", True)), "earned_usdc": seq_usdc, "rate": "0.0004 USDC / TX"},
-            {"id": "prove_batches", "label": "Arbitrum L3 Prover & Relayer", "active": bool(roles.get("prove_batches", True)), "earned_usdc": prover_usdc, "rate": "0.0002 USDC / TX"},
-            {"id": "stateless_verify", "label": "Stateless Validátor", "active": bool(roles.get("stateless_verify", True)), "earned_usdc": val_usdc, "rate": "0.0002 USDC / TX"},
-            {"id": "archive_data", "label": "Archive + Proof of Storage", "active": bool(roles.get("archive_data", True)), "earned_usdc": storage_usdc, "rate": "0.0050 USDC / proof"},
+            {"id": "build_blocks", "label": "Sequencer (tvorba bloků)", "active": bool(roles.get("build_blocks", True)), "earned_usdc": seq_usdc, "rate": "40 % z TX poplatků"},
+            {"id": "prove_batches", "label": "Arbitrum L3 Prover & Relayer", "active": bool(roles.get("prove_batches", True)), "earned_usdc": prover_usdc, "rate": "20 % z TX poplatků"},
+            {"id": "stateless_verify", "label": "Stateless Validátor", "active": bool(roles.get("stateless_verify", True)), "earned_usdc": val_usdc, "rate": "20 % z TX poplatků"},
+            {"id": "archive_data", "label": "Archive + Proof of Storage", "active": bool(roles.get("archive_data", True)), "earned_usdc": storage_usdc, "rate": "20 % z TX poplatků"},
             {"id": "light_rpc", "label": "Light Node Header Feed", "active": bool(roles.get("light_rpc", True)), "earned_usdc": light_usdc, "rate": "Veřejná služba"},
         ],
     }
@@ -819,19 +821,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 node = {}
             _, cfg = load_node_config()
             arb = get_arb_l3_state(cfg)
-            # Enforce strict 1:1 Arbitrum Escrow backing: wallet balance + staked can NEVER exceed live Arbitrum Escrow!
+            # Enforce strict 1:1 Arbitrum Escrow conservation: balance + staked + pending_fee_pool === live Arbitrum Escrow!
             escrow_cap = round(float(arb.get("escrow_usdc", 0.0)), 6)
-            if round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)), 6) > escrow_cap + 0.000001:
-                w["staked_usdc"] = min(float(w.get("staked_usdc", 0.0)), escrow_cap)
-                w["usdc_balance"] = round(max(0.0, escrow_cap - w["staked_usdc"]), 6)
+            fee_pool = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
+            total_local = round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)) + fee_pool, 6)
+            if total_local > escrow_cap + 0.000001:
+                w["fee_pool_usdc"] = min(fee_pool, escrow_cap)
+                rem = round(max(0.0, escrow_cap - w["fee_pool_usdc"]), 6)
+                w["staked_usdc"] = min(float(w.get("staked_usdc", 0.0)), rem)
+                w["usdc_balance"] = round(max(0.0, rem - w["staked_usdc"]), 6)
                 save_wallet(w)
-            elif escrow_cap > round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)), 6) + 0.000001:
-                diff = round(escrow_cap - (float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0))), 6)
+            elif escrow_cap > total_local + 0.000001:
+                diff = round(escrow_cap - total_local, 6)
                 w["usdc_balance"] = round(float(w.get("usdc_balance", 0.0)) + diff, 6)
                 record_blackbox_tx(w, "deposit", diff, "Arbitrum Sepolia Escrow (1:1)", int(node.get("HEIGHT", "0")), "Kryto 1:1 na Arbitru", "Real Arbitrum Sepolia USDC deposit")
                 save_wallet(w)
-            vstats = compute_validator_stats(node, cfg, arb)
-            pending_rew = round(max(0.0, vstats["fees_earned_usdc"] - float(w.get("claimed_rewards_usdc", 0.0))), 4)
+            vstats = compute_validator_stats(node, cfg, arb, w)
+            pending_rew = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
+            staked_now = float(w.get("staked_usdc", 0.0))
+            real_apy = round((vstats["est_24h_usdc"] * 365.0 / staked_now) * 100.0, 2) if (staked_now > 0 and vstats["est_24h_usdc"] > 0) else 0.0
             r_info_p = os.path.join(DATA_DIR, "relayer_info.json")
             r_info = {}
             try:
@@ -860,7 +868,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "usdc_balance": round(float(w.get("usdc_balance", 0.0)), 6),
                 "staked_usdc": round(float(w.get("staked_usdc", 0.0)), 6),
                 "pending_rewards_usdc": pending_rew,
-                "apy_est_pct": 8.4 if float(w.get("staked_usdc", 0.0)) > 0 else 0.0,
+                "apy_est_pct": real_apy,
                 "arb_escrow_usdc": escrow_cap,
                 "rollup_address": cfg.get("l3", {}).get("rollup_address", ""),
                 "usdc_address": cfg.get("l3", {}).get("usdc_address", ""),
@@ -1036,6 +1044,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not kv_r.get("ok"):
                     return self._json({"ok": False, "error": resp}, 400)
                 w["usdc_balance"] = round(w["usdc_balance"] - amt - fee, 6)
+                w["fee_pool_usdc"] = round(float(w.get("fee_pool_usdc", 0.0)) + fee, 6)
+                w["total_fees_collected_usdc"] = round(float(w.get("total_fees_collected_usdc", 0.0)) + fee, 6)
                 entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Black-Box potvrzeno", memo)
                 save_wallet(w)
                 add_event(f"WALLET SEND {amt} USDC -> {rec[:14]}… (blok #{entry['height']})")
@@ -1086,23 +1096,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception:
                 node = {}
-            _, cfg = load_node_config()
-            vstats = compute_validator_stats(node, cfg, get_arb_l3_state(cfg))
-            rew = round(max(0.0, vstats["fees_earned_usdc"] - float(w.get("claimed_rewards_usdc", 0.0))), 4)
+            rew = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
             if rew <= 0:
-                return self._json({"ok": False, "error": "Zatím žádné nevyzvednuté USDC odměny."}, 400)
+                return self._json({"ok": False, "error": "Zatím žádné nevyzvednuté USDC odměny z poplatků."}, 400)
+            w["fee_pool_usdc"] = 0.0
             w["usdc_balance"] = round(w["usdc_balance"] + rew, 6)
-            w["claimed_rewards_usdc"] = round(float(w.get("claimed_rewards_usdc", 0.0)) + rew, 4)
+            w["claimed_rewards_usdc"] = round(float(w.get("claimed_rewards_usdc", 0.0)) + rew, 6)
             w["history"].insert(0, {
                 "time": time.strftime("%H:%M:%S"),
                 "kind": "claim",
                 "amount_usdc": rew,
-                "target": "Odměny z poplatků validátora",
+                "target": "Odměny z reálných TX poplatků",
                 "height": int(node.get("HEIGHT", "0")),
                 "status": "Připsáno",
             })
             save_wallet(w)
-            add_event(f"CLAIM REWARDS +{rew} USDC")
+            add_event(f"CLAIM REWARDS +{rew} USDC (z reálných TX poplatků)")
             self._json({"ok": True, "claimed": rew, "usdc_balance": w["usdc_balance"]})
         elif parsed.path == "/api/l3/cctp/deposit":
             n = int(self.headers.get("Content-Length", "0"))
