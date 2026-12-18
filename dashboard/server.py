@@ -485,6 +485,8 @@ def get_pos_validators(node: dict, cfg: dict, w: dict, vstats: dict) -> list:
                     continue
                 my_del = round(float(delegations.get(vid, 0.0)), 6)
                 tot_s = round(max(my_del, float(ext.get("base_stake_usdc", 0.0)) + my_del), 6)
+                if tot_s <= 0.0:
+                    continue
                 vals.append({
                     "id": vid,
                     "name": str(ext.get("name", vid)),
@@ -499,6 +501,32 @@ def get_pos_validators(node: dict, cfg: dict, w: dict, vstats: dict) -> list:
                 })
     except Exception:
         pass
+    # Also pull active validators from configured peers (bidirectional PoS visibility!)
+    seen_names = {v["name"] for v in vals}
+    for base in peer_http_urls(cfg):
+        try:
+            with urllib.request.urlopen(f"{base}/api/validators", timeout=1.2) as r:
+                pdata = json.loads(r.read().decode("utf-8", errors="replace"))
+            for pv in pdata.get("validators") or []:
+                pname = str(pv.get("name", "")).strip()
+                pstake = round(float(pv.get("total_stake_usdc", 0.0)), 6)
+                if not pname or pname in seen_names or pstake <= 0.0:
+                    continue
+                seen_names.add(pname)
+                vals.append({
+                    "id": str(pv.get("id", "peer-" + pname)),
+                    "name": pname,
+                    "status": str(pv.get("status", "Aktivní PoS")),
+                    "is_local": False,
+                    "commission_pct": round(float(pv.get("commission_pct", 10.0)), 2),
+                    "min_fee_usdc": round(float(pv.get("min_fee_usdc", 0.001)), 6),
+                    "total_stake_usdc": pstake,
+                    "my_delegation_usdc": round(float(delegations.get(pv.get("id", ""), 0.0)), 6),
+                    "epochs_won": int(pv.get("epochs_won", 0)),
+                    "fees_earned_usdc": round(float(pv.get("fees_earned_usdc", 0.0)), 6),
+                })
+        except Exception:
+            pass
     net_stake = sum(v["total_stake_usdc"] for v in vals)
     est_24h = float(vstats.get("est_24h_usdc", 0.0))
     for v in vals:
@@ -711,14 +739,32 @@ def read_system_metrics() -> dict:
     ram_mb = 0.0
     cpu_pct = 0.0
     total_ram_mb = 0.0
-    try:
-        with open("/proc/meminfo", "r") as f:
-            for line in f:
-                if line.startswith("MemTotal:"):
-                    total_ram_mb = round(int(line.split()[1]) / 1024.0, 1)
-                    break
-    except OSError:
-        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+            class _MEMSTAT(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            ms = _MEMSTAT()
+            ms.dwLength = ctypes.sizeof(_MEMSTAT)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                total_ram_mb = round(ms.ullTotalPhys / (1024.0 * 1024.0), 1)
+                ram_mb = round((ms.ullTotalPhys - ms.ullAvailPhys) / (1024.0 * 1024.0), 1)
+                cpu_pct = round(float(ms.dwMemoryLoad) * 0.15, 2)
+        except Exception:
+            pass
+    else:
+        try:
+            with open("/proc/meminfo", "r") as f:
+                for line in f:
+                    if line.startswith("MemTotal:"):
+                        total_ram_mb = round(int(line.split()[1]) / 1024.0, 1)
+                        break
+        except OSError:
+            pass
 
     if pid is not None:
         try:
@@ -1550,6 +1596,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 w["staked_usdc"] = round(sum(float(v) for v in dels.values()), 6)
                 entry = record_blackbox_tx(w, "stake", amt, f"PoS Delegace → {val_name}", int(kv_r.get("HEIGHT", "0")), "Zastakováno (PoS)", f"Delegace k {val_name}")
                 save_wallet(w)
+                _, cfg_cur = load_node_config()
+                register_self_on_peers(cfg_cur)
                 add_event(f"POS DELEGATE +{amt} USDC -> {val_name} (blok #{entry['height']})")
                 self._json({"ok": True, "tx_id": entry["tx_id"], "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"], "delegations": dels})
             except Exception as ex:
@@ -1583,6 +1631,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "status": "Uvolněno (10 epoch)",
             })
             save_wallet(w)
+            _, cfg_cur = load_node_config()
+            register_self_on_peers(cfg_cur)
             add_event(f"POS UNDELEGATE -{amt} USDC <- {val_name}")
             self._json({"ok": True, "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"], "delegations": dels})
         elif parsed.path == "/api/wallet/claim":

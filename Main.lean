@@ -235,6 +235,18 @@ def writeUpgradeTriggerFile (statePath : String) (p : UpgradePlan) : IO Unit := 
   catch _ =>
     pure ()
 
+def formatHash32 (h : Hash) : String := Id.run do
+  let hex := "0123456789abcdef".toUTF8
+  let mut out := "0x"
+  let n := min 32 h.bytes.size
+  for i in [0:n] do
+    let b := h.bytes.get! i
+    let hi := hex.get! (b.toNat / 16)
+    let lo := hex.get! (b.toNat % 16)
+    out := out.push (Char.ofNat hi.toNat)
+    out := out.push (Char.ofNat lo.toNat)
+  return out
+
 def formatNodeStatus
     (mode : NodeMode)
     (cs : ConsensusState)
@@ -251,7 +263,7 @@ def formatNodeStatus
   let upgW   := if isWaitingForUpgradeQuorum cs ut then 1 else 0
   let epochNum := if cs.config.epochBlocks.toNat > 0 then cs.softState.height.toNat / cs.config.epochBlocks.toNat else 0
   let curReward := effectiveBlockReward cs.config cs.validatorSet cs.softState (cs.softState.height + 1)
-  s!"VERSION={nodeVersion} MODE={mode.toString} HEIGHT={cs.softState.height} EPOCH={epochNum} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} REWARD={curReward} MINTED={cs.softState.totalMinted} BURNED={cs.softState.totalBurned} PROPOSER_POOL={cs.softState.proposerRewardPool} STORAGE_POOL={cs.softState.storageRewardPool} TREASURY={cs.softState.treasuryBalance} MAX_SUPPLY={cs.config.maxSupply} UPG_VER={upgVer} UPG_HEIGHT={upgH} UPG_STAKE={upgStk} UPG_QUORUM={upgQ} UPG_WAITING={upgW} SUPPLY={totalSupply cs.softState cs.validatorSet} CM_ROOT={formatHash cs.softState.commitmentRoot} NF_ROOT={formatHash cs.softState.nullifierRoot} ROOT={formatHash (computeStateRoot cs.softState)}"
+  s!"VERSION={nodeVersion} MODE={mode.toString} HEIGHT={cs.softState.height} EPOCH={epochNum} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} REWARD={curReward} MINTED={cs.softState.totalMinted} BURNED={cs.softState.totalBurned} PROPOSER_POOL={cs.softState.proposerRewardPool} STORAGE_POOL={cs.softState.storageRewardPool} TREASURY={cs.softState.treasuryBalance} MAX_SUPPLY={cs.config.maxSupply} UPG_VER={upgVer} UPG_HEIGHT={upgH} UPG_STAKE={upgStk} UPG_QUORUM={upgQ} UPG_WAITING={upgW} SUPPLY={totalSupply cs.softState cs.validatorSet} CM_ROOT={formatHash32 cs.softState.commitmentRoot} NF_ROOT={formatHash32 cs.softState.nullifierRoot} ROOT={formatHash32 (computeStateRoot cs.softState)}"
 
 def pushRecentBlock (buf : Array Block) (blk : Block) (cap : Nat := 4096) : Array Block :=
   let next := buf.push blk
@@ -429,15 +441,16 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
 
   let (templateNote, _) ← mkEncryptedNote keys.bobVk.publicKey 10 "Private P2P transfer"
 
-  -- Auto-catch-up from peers right after boot (seamless rolling upgrades!)
+  -- Spawn dedicated static block-time ticker (Leader) OR continuous P2P follower sync (Follower/Validator)
+  let stopFlag ← IO.mkRef false
   if !peers.isEmpty then
     let _ ← IO.asTask (prio := .default) do
-      IO.sleep 600
-      let _ ← tcpRequest "127.0.0.1" port "SYNC".toUTF8
-      pure ()
-
-  -- Spawn dedicated static block-time ticker if LEANCHAIN_BLOCK_TIME_MS > 0
-  let stopFlag ← IO.mkRef false
+      IO.sleep 300
+      repeat do
+        if ← stopFlag.get then break
+        let _ ← tcpRequest "127.0.0.1" port "SYNC".toUTF8
+        if blockTimeMs > 0 then break
+        IO.sleep 150
   if blockTimeMs > 0 then
     let _ ← IO.asTask (prio := .dedicated) do
       repeat do
@@ -597,6 +610,10 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
           | none => pure ()
         let (syncedCs, syncedRecent, pulled) ← catchUpFromPeers peers cs recentBlocks maxPeerH archiveFd
         cs := syncedCs
+        if pulled > 0 && ckptInterval > 0 then
+          let finH := UInt64.ofNat ((cs.softState.height.toNat / ckptInterval) * ckptInterval)
+          if finH > cs.finalizedHeight then
+            cs := { cs with finalizedHeight := finH, finalizedState := cs.softState }
         recentBlocks := syncedRecent
         if pulled > 0 then
           savePersistedStateAtomic statePath cs txCounter storageProofsPassed
