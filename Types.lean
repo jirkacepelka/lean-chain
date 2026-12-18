@@ -134,15 +134,15 @@ inductive TxError where
   | emptyOutputs
   deriving DecidableEq, Repr
 
-/-- Anti-DoS, consensus security, and mainnet tokenomics parameters. -/
+/-- Anti-DoS, consensus security, and USDC-native L3 parameters (zero native token inflation). -/
 structure ChainConfig where
   maxTxsPerBlock    : Nat    := 1000
   minFee            : UInt64 := 1
   epochBlocks       : UInt64 := 20
   minValidatorStake : UInt64 := 10_000
   slashPenalty      : UInt64 := 5_000
-  maxSupply         : UInt64 := 21_000_000
-  baseBlockReward   : UInt64 := 10
+  maxSupply         : UInt64 := 1_000_000_000_000 -- 1M USDC cap in micro-USDC (6 decimals)
+  baseBlockReward   : UInt64 := 0                 -- Zero inflation: 100% USDC fee-funded L3
   halvingInterval   : UInt64 := 1_050_000
   deriving DecidableEq, Repr
 

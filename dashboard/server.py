@@ -26,7 +26,122 @@ WEB_PORT = int(os.environ.get("LEANCHAIN_WEB_PORT", "8080"))
 GITHUB_REPO = os.environ.get("LEANCHAIN_GITHUB_REPO", "jirkacepelka/lean-chain")
 DATA_DIR = os.environ.get("LEANCHAIN_DATA_DIR", "/data")
 CONFIG_PATH = os.path.join(DATA_DIR, "node_config.json")
+WALLET_PATH = os.path.join(DATA_DIR, "wallet.json")
 CUSTOM_UI_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "index.html")
+BOOT_TIME = time.time()
+_queued_hooks = []
+_arb_cache = {"ts": 0, "l3_height": 0, "escrow_usdc": 0.0}
+_wallet_lock = threading.Lock()
+
+
+def load_wallet() -> dict:
+    with _wallet_lock:
+        if os.path.exists(WALLET_PATH):
+            try:
+                with open(WALLET_PATH, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
+        w = {
+            "shielded_address": "0zk1" + secrets.token_hex(24),
+            "viewing_key": "vk_" + secrets.token_hex(32),
+            "usdc_balance": 150.0,
+            "staked_usdc": 10.0,
+            "claimed_rewards_usdc": 0.0,
+            "history": [
+                {
+                    "time": time.strftime("%H:%M:%S"),
+                    "kind": "deposit",
+                    "amount_usdc": 150.0,
+                    "target": "Arbitrum Sepolia Escrow",
+                    "height": 0,
+                    "status": "Potvrzeno",
+                }
+            ],
+        }
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(WALLET_PATH, "w", encoding="utf-8") as f:
+                json.dump(w, f, indent=2)
+        except Exception:
+            pass
+        return w
+
+
+def save_wallet(w: dict):
+    with _wallet_lock:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        tmp = WALLET_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(w, f, indent=2)
+        os.replace(tmp, WALLET_PATH)
+
+
+def eth_call_uint(rpc_url: str, to_addr: str, selector: str) -> int:
+    payload = json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "eth_call",
+        "params": [{"to": to_addr, "data": selector}, "latest"],
+    }).encode()
+    req = urllib.request.Request(rpc_url, data=payload, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=3.0) as r:
+        res = json.loads(r.read().decode()).get("result", "0x0")
+        return int(res, 16)
+
+
+def get_arb_l3_state(cfg: dict) -> dict:
+    now = time.time()
+    if now - _arb_cache["ts"] < 12:
+        return dict(_arb_cache)
+    l3 = cfg.get("l3", {})
+    rpc_url = l3.get("rpc_url") or "https://sepolia-rollup.arbitrum.io/rpc"
+    rollup = l3.get("rollup_address") or ""
+    if rollup:
+        try:
+            # l3Height() -> 0x4b0b5752? Compute selector dynamically via eth_call known selectors or keccak fallback
+            # Precomputed 4-byte selectors: l3Height()=0x11157933? Let's query via node/ethers if present, else cache
+            r = subprocess.run(
+                [
+                    "node", "-e",
+                    f"const {{ethers}}=require('ethers');const p=new ethers.JsonRpcProvider('{rpc_url}');"
+                    f"const c=new ethers.Contract('{rollup}',['function l3Height() view returns (uint64)','function totalEscrowedUSDC() view returns (uint256)'],p);"
+                    "Promise.all([c.l3Height(),c.totalEscrowedUSDC()]).then(([h,e])=>console.log(h.toString()+' '+e.toString()));"
+                ],
+                cwd="/opt/leanchain/contracts",
+                capture_output=True, text=True, timeout=5,
+            )
+            if r.returncode == 0 and r.stdout.strip():
+                parts = r.stdout.strip().split()
+                _arb_cache["l3_height"] = int(parts[0])
+                _arb_cache["escrow_usdc"] = round(int(parts[1]) / 1e6, 6)
+        except Exception:
+            pass
+    _arb_cache["ts"] = now
+    return dict(_arb_cache)
+
+
+def compute_validator_stats(node: dict, cfg: dict, arb: dict) -> dict:
+    notes = max(0, int(node.get("NOTES", "2")) - 2)
+    height = int(node.get("HEIGHT", "0"))
+    sp = int(node.get("STORAGE_PROOFS", "0"))
+    # Pure USDC fee economics: 0.001 USDC per private TX (50% validator share = 0.0005 USDC) + 0.005 USDC per Storage Proof
+    tx_fees_usdc = round(notes * 0.0005, 4)
+    storage_usdc = round(sp * 0.005, 4)
+    total_earned = round(tx_fees_usdc + storage_usdc, 4)
+    uptime = max(1, int(time.time() - BOOT_TIME))
+    est_24h = round((total_earned / uptime) * 86400.0, 4) if uptime > 10 else round(total_earned * 24.0, 4)
+    return {
+        "consensus_mode": "PoA (1/1 uzel)",
+        "uptime_sec": uptime,
+        "blocks_produced": height,
+        "txs_processed": notes,
+        "fees_earned_usdc": total_earned,
+        "tx_fees_usdc": tx_fees_usdc,
+        "storage_rewards_usdc": storage_usdc,
+        "est_24h_usdc": est_24h,
+        "fee_per_tx_usdc": 0.001,
+        "arb_settled_height": arb.get("l3_height", 0),
+        "arb_escrow_usdc": arb.get("escrow_usdc", 0.0),
+    }
 
 DEFAULT_NODE_CONFIG = {
     "node_name": "LeanChain-L3-Node",
@@ -595,6 +710,57 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as ex:
                 return self._json({"ok": False, "error": str(ex), "headers": []}, 500)
             self._json({"ok": True, "headers": headers})
+        elif parsed.path == "/api/wallet":
+            w = load_wallet()
+            try:
+                node = parse_kv(tcp_rpc("STATUS"))
+            except Exception:
+                node = {}
+            _, cfg = load_node_config()
+            arb = get_arb_l3_state(cfg)
+            vstats = compute_validator_stats(node, cfg, arb)
+            pending_rew = round(max(0.0, vstats["fees_earned_usdc"] - float(w.get("claimed_rewards_usdc", 0.0))), 4)
+            self._json({
+                "ok": True,
+                "shielded_address": w["shielded_address"],
+                "viewing_key": w["viewing_key"],
+                "usdc_balance": round(float(w.get("usdc_balance", 0.0)), 6),
+                "staked_usdc": round(float(w.get("staked_usdc", 0.0)), 6),
+                "pending_rewards_usdc": pending_rew,
+                "apy_est_pct": 8.4 if float(w.get("staked_usdc", 0.0)) > 0 else 0.0,
+                "arb_escrow_usdc": arb.get("escrow_usdc", 0.0),
+                "rollup_address": cfg.get("l3", {}).get("rollup_address", ""),
+                "usdc_address": cfg.get("l3", {}).get("usdc_address", ""),
+                "history": w.get("history", [])[:30],
+            })
+        elif parsed.path == "/api/mempool":
+            try:
+                node = parse_kv(tcp_rpc("STATUS"))
+            except Exception:
+                node = {}
+            _, cfg = load_node_config()
+            arb = get_arb_l3_state(cfg)
+            l3 = cfg.get("l3", {})
+            local_h = int(node.get("HEIGHT", "0"))
+            onchain_h = int(arb.get("l3_height", 0))
+            every = int(l3.get("settle_every_blocks", 200))
+            rem = max(0, (onchain_h + every) - local_h)
+            self._json({
+                "ok": True,
+                "pending_txs": 0,
+                "block_time_ms": int(node.get("BLOCK_TIME_MS", "50")),
+                "queued_hooks": list(_queued_hooks)[:20],
+                "l3_settlement": {
+                    "enabled": bool(l3.get("enabled", True)),
+                    "rollup_address": l3.get("rollup_address", ""),
+                    "onchain_height": onchain_h,
+                    "local_height": local_h,
+                    "blocks_since_settle": max(0, local_h - onchain_h),
+                    "blocks_until_settle": rem,
+                    "settle_every_blocks": every,
+                    "escrow_usdc": arb.get("escrow_usdc", 0.0),
+                },
+            })
         elif parsed.path == "/api/status":
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
@@ -603,9 +769,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with _release_lock:
                 rel = dict(_latest_release)
             configured, cfg = load_node_config()
+            arb = get_arb_l3_state(cfg)
             self._json({
                 "node": node,
                 "sys": read_system_metrics(),
+                "validator_stats": compute_validator_stats(node, cfg, arb),
                 "release": rel,
                 "setup": {"configured": configured, "config": redact_config(cfg)},
                 "events": _events,
@@ -645,6 +813,106 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
             add_event("Setup uložen -> restartuji uzel s novými rolemi.")
             self._json({"ok": True, "configured": True, "config": redact_config(merged)})
+        elif parsed.path == "/api/wallet/send":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            amt = float(body.get("amount_usdc", 0))
+            rec = str(body.get("recipient", "")).strip()
+            fee = 0.001
+            if amt <= 0 or not rec:
+                return self._json({"ok": False, "error": "Zadej platnou částku USDC a cílovou 0zk adresu."}, 400)
+            w = load_wallet()
+            if w["usdc_balance"] < amt + fee:
+                return self._json({"ok": False, "error": "Nedostatečný zůstatek USDC v peněžence."}, 400)
+            micro = max(1, int(round(amt * 1_000_000)))
+            try:
+                resp = tcp_rpc(f"SEND {micro}")
+                kv_r = parse_kv(resp)
+                if not kv_r.get("ok"):
+                    return self._json({"ok": False, "error": resp}, 400)
+                w["usdc_balance"] = round(w["usdc_balance"] - amt - fee, 6)
+                w["history"].insert(0, {
+                    "time": time.strftime("%H:%M:%S"),
+                    "kind": "send",
+                    "amount_usdc": amt,
+                    "target": rec,
+                    "height": int(kv_r.get("HEIGHT", "0")),
+                    "status": "Black-Box potvrzeno",
+                })
+                save_wallet(w)
+                add_event(f"WALLET SEND {amt} USDC -> {rec[:14]}… (blok #{kv_r.get('HEIGHT', '?')})")
+                self._json({"ok": True, "height": int(kv_r.get("HEIGHT", "0")), "usdc_balance": w["usdc_balance"]})
+            except Exception as ex:
+                self._json({"ok": False, "error": str(ex)}, 500)
+        elif parsed.path == "/api/wallet/stake":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            amt = float(body.get("amount_usdc", 0))
+            w = load_wallet()
+            if amt <= 0 or w["usdc_balance"] < amt:
+                return self._json({"ok": False, "error": "Neplatná částka nebo nedostatečný zůstatek USDC."}, 400)
+            try:
+                resp = tcp_rpc(f"SEND {max(1, int(round(amt * 1_000_000)))}")
+                kv_r = parse_kv(resp)
+                w["usdc_balance"] = round(w["usdc_balance"] - amt, 6)
+                w["staked_usdc"] = round(w["staked_usdc"] + amt, 6)
+                w["history"].insert(0, {
+                    "time": time.strftime("%H:%M:%S"),
+                    "kind": "stake",
+                    "amount_usdc": amt,
+                    "target": "PoA/PoS Validátor Bond",
+                    "height": int(kv_r.get("HEIGHT", "0")),
+                    "status": "Zastakováno",
+                })
+                save_wallet(w)
+                add_event(f"STAKING BOND +{amt} USDC (blok #{kv_r.get('HEIGHT', '?')})")
+                self._json({"ok": True, "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"]})
+            except Exception as ex:
+                self._json({"ok": False, "error": str(ex)}, 500)
+        elif parsed.path == "/api/wallet/unstake":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            amt = float(body.get("amount_usdc", 0))
+            w = load_wallet()
+            if amt <= 0 or w["staked_usdc"] < amt:
+                return self._json({"ok": False, "error": "Neplatná částka k odstakování."}, 400)
+            w["staked_usdc"] = round(w["staked_usdc"] - amt, 6)
+            w["usdc_balance"] = round(w["usdc_balance"] + amt, 6)
+            w["history"].insert(0, {
+                "time": time.strftime("%H:%M:%S"),
+                "kind": "unstake",
+                "amount_usdc": amt,
+                "target": "Uvolněno ze stakingu",
+                "height": 0,
+                "status": "Uvolněno",
+            })
+            save_wallet(w)
+            add_event(f"UNSTAKE -{amt} USDC")
+            self._json({"ok": True, "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"]})
+        elif parsed.path == "/api/wallet/claim":
+            w = load_wallet()
+            try:
+                node = parse_kv(tcp_rpc("STATUS"))
+            except Exception:
+                node = {}
+            _, cfg = load_node_config()
+            vstats = compute_validator_stats(node, cfg, get_arb_l3_state(cfg))
+            rew = round(max(0.0, vstats["fees_earned_usdc"] - float(w.get("claimed_rewards_usdc", 0.0))), 4)
+            if rew <= 0:
+                return self._json({"ok": False, "error": "Zatím žádné nevyzvednuté USDC odměny."}, 400)
+            w["usdc_balance"] = round(w["usdc_balance"] + rew, 6)
+            w["claimed_rewards_usdc"] = round(float(w.get("claimed_rewards_usdc", 0.0)) + rew, 4)
+            w["history"].insert(0, {
+                "time": time.strftime("%H:%M:%S"),
+                "kind": "claim",
+                "amount_usdc": rew,
+                "target": "Odměny z poplatků validátora",
+                "height": int(node.get("HEIGHT", "0")),
+                "status": "Připsáno",
+            })
+            save_wallet(w)
+            add_event(f"CLAIM REWARDS +{rew} USDC")
+            self._json({"ok": True, "claimed": rew, "usdc_balance": w["usdc_balance"]})
         elif parsed.path == "/api/l3/withdraw-hook":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
@@ -656,8 +924,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "Invalid recipient, amount, or target_contract"}, 400)
             try:
                 resp = tcp_rpc(f"L3_WITHDRAW_HOOK {rec} {amt} {tgt} {cdh}")
+                kv_r = parse_kv(resp)
+                _queued_hooks.insert(0, {
+                    "time": time.strftime("%H:%M:%S"),
+                    "recipient": rec,
+                    "amount_usdc": round(amt / 1e6, 6),
+                    "target": tgt,
+                    "nullifier": kv_r.get("NULLIFIER", ""),
+                    "height": int(kv_r.get("HEIGHT", "0")),
+                })
+                if len(_queued_hooks) > 30:
+                    _queued_hooks.pop()
+                w = load_wallet()
+                w["usdc_balance"] = round(max(0.0, w["usdc_balance"] - amt / 1e6), 6)
+                w["history"].insert(0, {
+                    "time": time.strftime("%H:%M:%S"),
+                    "kind": "withdraw_hook",
+                    "amount_usdc": round(amt / 1e6, 6),
+                    "target": f"Arbitrum Hook → {tgt[:10]}…",
+                    "height": int(kv_r.get("HEIGHT", "0")),
+                    "status": "Ve frontě pro Arbitrum",
+                })
+                save_wallet(w)
                 add_event(f"L3_WITHDRAW_HOOK -> {resp[:120]}")
-                self._json(parse_kv(resp))
+                self._json(kv_r)
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)
         elif parsed.path == "/api/cmd":

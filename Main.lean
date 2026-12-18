@@ -67,7 +67,7 @@ def mkDevKeys : DevKeys :=
     valVks  := #[vv0, vv1, vv2, vv3]
   }
 
-/-- Deterministic Genesis state (identical across all P2P peers!). -/
+/-- Deterministic Genesis state: single authoritative PoA validator (1/1) + pure USDC Black-Box L3. -/
 def mkDeterministicGenesis (keys : DevKeys) : ConsensusState × EncryptedNote × EncryptedNote :=
   let cfg : ChainConfig := {
     maxTxsPerBlock    := 1000
@@ -75,19 +75,24 @@ def mkDeterministicGenesis (keys : DevKeys) : ConsensusState × EncryptedNote ×
     epochBlocks       := 20
     minValidatorStake := 10_000
     slashPenalty      := 5_000
+    maxSupply         := 1_000_000_000_000
+    baseBlockReward   := 0
+    halvingInterval   := 1_050_000
   }
-  let vals : Array ValidatorInfo := keys.valKps.map fun kp =>
-    { pubKey := ⟨kp.publicKey⟩, stake := 10_000, active := true }
+  -- Single-node PoA active validator set (extensible to multi-validator PoS later)
+  let vals : Array ValidatorInfo := #[
+    { pubKey := ⟨keys.valKps[0]!.publicKey⟩, stake := 10_000, active := true }
+  ]
   let vs : ValidatorSet := { validators := vals, treasuryStake := 0 }
   let aliceGenNote : EncryptedNote := {
-    commitment := computeNoteCommitment keys.aliceVk.publicKey 100_000 "GENESIS_BLIND_ALICE".toUTF8
-    ciphertext := "GENESIS_NOTE_ALICE".toUTF8
+    commitment := computeNoteCommitment keys.aliceVk.publicKey 100_000_000 "GENESIS_USDC_ALICE".toUTF8
+    ciphertext := "GENESIS_USDC_NOTE_ALICE".toUTF8
   }
   let bobGenNote : EncryptedNote := {
-    commitment := computeNoteCommitment keys.bobVk.publicKey 50_000 "GENESIS_BLIND_BOB".toUTF8
-    ciphertext := "GENESIS_NOTE_BOB".toUTF8
+    commitment := computeNoteCommitment keys.bobVk.publicKey 50_000_000 "GENESIS_USDC_BOB".toUTF8
+    ciphertext := "GENESIS_USDC_NOTE_BOB".toUTF8
   }
-  let genesis := mkGenesisState #[aliceGenNote, bobGenNote] 150_000
+  let genesis := mkGenesisState #[aliceGenNote, bobGenNote] 150_000_000
   (mkConsensusState cfg vs genesis, aliceGenNote, bobGenNote)
 
 /-- Parse `LEANCHAIN_PEERS` (comma-separated `ip:port` list). -/
@@ -607,19 +612,17 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
           cs := { cs with softState := nextSoft }
           recentBlocks := pushRecentBlock recentBlocks blk
           let synced ← gossipToPeersAsync peers (encodeBlock blk)
-          -- Periodic auto PoS BFT Checkpoint (>2/3 active stake quorum)
+          -- Periodic auto PoA/BFT Checkpoint (1/1 single-node PoA or >2/3 PoS quorum)
           if ckptInterval > 0 && cs.softState.height.toNat % ckptInterval == 0 && cs.softState.height > cs.finalizedHeight then
             let softRoot := computeStateRoot cs.softState
-            let votes : Array CheckpointVote := #[0, 1, 2].map fun idx =>
-              let v : CheckpointVote := {
-                height := cs.softState.height, stateRoot := softRoot,
-                blockHash := cs.softState.lastBlockHash,
-                validator := ⟨keys.valKps[idx]!.publicKey⟩, signature := zeroSig
-              }
-              signCheckpointVote v keys.valKps[idx]!.secretKey
+            let v0 : CheckpointVote := {
+              height := cs.softState.height, stateRoot := softRoot,
+              blockHash := cs.softState.lastBlockHash,
+              validator := ⟨keys.valKps[0]!.publicKey⟩, signature := zeroSig
+            }
             let ckpt : BftCheckpoint := {
               height := cs.softState.height, stateRoot := softRoot,
-              blockHash := cs.softState.lastBlockHash, votes := votes
+              blockHash := cs.softState.lastBlockHash, votes := #[signCheckpointVote v0 keys.valKps[0]!.secretKey]
             }
             if let .ok nextCs := finalizeCheckpoint cs ckpt then
               cs := nextCs
@@ -649,16 +652,14 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
           pure "ERR STORAGE_PROOF_INVALID"
       | ["CHECKPOINT"] =>
         let softRoot := computeStateRoot cs.softState
-        let votes : Array CheckpointVote := #[0, 1, 2].map fun idx =>
-          let v : CheckpointVote := {
-            height := cs.softState.height, stateRoot := softRoot,
-            blockHash := cs.softState.lastBlockHash,
-            validator := ⟨keys.valKps[idx]!.publicKey⟩, signature := zeroSig
-          }
-          signCheckpointVote v keys.valKps[idx]!.secretKey
+        let v0 : CheckpointVote := {
+          height := cs.softState.height, stateRoot := softRoot,
+          blockHash := cs.softState.lastBlockHash,
+          validator := ⟨keys.valKps[0]!.publicKey⟩, signature := zeroSig
+        }
         let ckpt : BftCheckpoint := {
           height := cs.softState.height, stateRoot := softRoot,
-          blockHash := cs.softState.lastBlockHash, votes := votes
+          blockHash := cs.softState.lastBlockHash, votes := #[signCheckpointVote v0 keys.valKps[0]!.secretKey]
         }
         match finalizeCheckpoint cs ckpt with
         | .ok next =>
