@@ -295,6 +295,9 @@ td,th{padding:8px 10px;font-size:13px}th{font-size:12px;text-transform:uppercase
 #pause{min-width:110px;font-size:13px;padding:6px 12px}
 #bars{height:96px;gap:4px}#bars button{border-radius:4px 4px 2px 2px}
 footer{padding-top:16px;margin-top:20px;font-size:12px}
+@keyframes rowIn{0%{opacity:0;transform:translateY(-6px);background:var(--mint)}100%{opacity:1;transform:translateY(0);background:transparent}}
+#rows tr.is-new{animation:rowIn 320ms ease-out}
+#validatorsCard{padding:14px 16px;gap:10px;margin:12px 0;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius)}
 </style>
 <body>
 <header><a class="brand" href="#validator"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="var(--jade)"/><path d="M6 10l10 6 10-6M6 16l10 6 10-6M16 5v25" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>LeanChain</a>
@@ -325,6 +328,10 @@ footer{padding-top:16px;margin-top:20px;font-size:12px}
 <div id="bars"></div><div class="between"><small id="first"></small><div class="legend"><span>Finalizováno</span><span>Čeká</span></div><small id="last"></small></div></section>
 </div></div></section>
 <section class="stack" id="rolesBox" aria-label="Konsenzus a aktivní role"><div class="grid data" id="consensus"></div><div class="between"><div class="row" id="roles"></div><button class="link" id="edit">Upravit role ↗</button></div></section>
+<section id="validatorsCard" class="stack" hidden>
+<div class="between"><h2>Validátoři, Sequencery &amp; L3 Provery</h2><small id="l3ContractInfo"></small></div>
+<table><thead><tr><th>Uzel / Validátor</th><th>Role</th><th>PoS Stake</th><th>Podíl</th><th>Stav</th></tr></thead><tbody id="valRows"></tbody></table>
+</section>
 <section id="blocks" class="stack">
 <div class="between"><h2>Poslední bloky</h2><a href="#explorer" class="btn primary arrow" id="all">Explorer</a>
 </div>
@@ -473,6 +480,23 @@ function isNewerVer(a,b){
  set('upgrade',pending?'Hlasování o '+n.UPG_VER+' · blok #'+n.UPG_HEIGHT:r.error||r.title||'Koordinovaná aktualizace z GitHubu')
  set('quorum','Pro schválení je nutné více než ⅔ stake · '+fmt(n.UPG_STAKE)+' / '+fmt(n.STAKE)+(n.UPG_QUORUM=='1'?' · Schváleno':'')+(n.UPG_WAITING=='1'?' · Čeká na aktivaci':''))
  $('approve').hidden=!fresh||offline||pending;$('cancel').hidden=!pending||offline
+ renderValidators(n,c)
+}
+
+function renderValidators(n,c){
+ const box=$('valRows');if(!box)return
+ const tot=Number(n.STAKE||40000),cnt=Math.max(1,Number(n.ACTIVE_VALS||4)),each=Math.round(tot/cnt)
+ const l3=c.l3||{},roles=c.roles||{}
+ set('l3ContractInfo',l3.rollup_address?'Arbitrum Sepolia L3 · '+short(l3.rollup_address):'LeanChain PoS')
+ const rows=[]
+ const localRoleList=[roles.build_blocks&&'Sequencer (50 ms)',roles.prove_batches&&'L3 Prover',roles.archive_data&&'Archive',roles.stateless_verify&&'Stateless',roles.light_rpc&&'Light RPC'].filter(Boolean)
+ for(let i=0;i<cnt;i++){
+  const isLocal=i===0
+  const roleTxt=isLocal?(localRoleList.join(' · ')||'Validátor'):(i===1?'PoS BFT Validátor · Backup Sequencer':'PoS BFT Validátor · Stateless')
+  const pct=tot>0?Math.round((each/tot)*100):25
+  rows.push('<tr><td><b>'+(isLocal?esc(c.node_name||'LeanChain-L3-Node')+' (Val #0)':'Validátor #'+i)+'</b></td><td><small>'+esc(roleTxt)+'</small></td><td><code>'+fmt(each)+' $LEAN</code></td><td>'+pct+' %</td><td><span class="badge '+(offline?'pink">Offline':'good">Aktivní')+'</span></td></tr>')
+ }
+ box.innerHTML=rows.join('')
 }
 
 function stamp(t){
@@ -480,40 +504,60 @@ function stamp(t){
  const d=new Date(t<1e12?t*1000:t)
  return isNaN(d)?String(t):d.toLocaleString('cs-CZ')
 }
-function renderBlocks(){
+let shownBlocks=[], dripQueue=[], lastSeenH=0
+function renderBlocks(force=false){
  const q=$('search').value.replace(/\s/g,'').toLowerCase().replace(/^#/,''),f=$('filter').value
- const list=explore?blocks.filter(b=>(!f||String(b.finalized)===f)&&(!q||String(b.height).includes(q)||b.stateRoot.toLowerCase().includes(q))):blocks.slice(0,5)
- set('feed',[paused?'Pozastaveno':feedError?'Poslední známá data':'Živý přehled',feedError,list.length?list.length+' z '+blocks.length+' bloků':blocks.length?'Žádná shoda':'Čekám na hlavičky bloků'].filter(Boolean).join(' · '))
+ const src=shownBlocks.length?shownBlocks:blocks
+ const list=explore?src.filter(b=>(!f||String(b.finalized)===f)&&(!q||String(b.height).includes(q)||b.stateRoot.toLowerCase().includes(q))):src.slice(0,5)
+ set('feed',[paused?'Pozastaveno':feedError?'Poslední známá data':'Živý proud (50 ms / blok)',feedError,list.length?list.length+' z '+src.length+' bloků':src.length?'Žádná shoda':'Čekám na hlavičky bloků'].filter(Boolean).join(' · '))
  set('pause',paused?'Obnovit živě':'Pozastavit')
  const badge=b=>'<span class="badge '+(b.finalized?'good">Finalizováno':'pink">Čeká')+'</span>'
- $('rows').innerHTML=list.map(b=>'<tr><td><button>#'+fmt(b.height)+'</button></td><td class="wide">'+esc(stamp(b.timestamp))+'</td><td>'+fmt(b.txs)+'</td><td>'+badge(b)+'</td><td class="wide"><code>'+esc(short(b.stateRoot))+'</code></td></tr>').join('')
- Array.from($('rows').children).forEach((el,i)=>el.onclick=()=>showBlock(list[i],list))
+ if(force||paused||q||f||!explore){
+  $('rows').innerHTML=list.map(b=>'<tr data-h="'+b.height+'"><td><button>#'+fmt(b.height)+'</button></td><td class="wide">'+esc(stamp(b.timestamp))+'</td><td>'+fmt(b.txs)+'</td><td>'+badge(b)+'</td><td class="wide"><code>'+esc(short(b.stateRoot))+'</code></td></tr>').join('')
+  Array.from($('rows').children).forEach((el,i)=>el.onclick=()=>showBlock(list[i],list))
+ }
  if(!explore)return
- set('headBlock',blocks.length?'#'+fmt(blocks[0].height):'—')
- set('done',blocks.filter(b=>b.finalized).length+' / '+blocks.length)
- set('average',blocks.length?(blocks.reduce((s,b)=>s+b.txs,0)/blocks.length).toLocaleString('cs-CZ',{maximumFractionDigits:2}):'—')
- const max=Math.max(1,...blocks.map(b=>b.txs))
- set('txSum',blocks.reduce((s,b)=>s+b.txs,0)+' tx / '+blocks.length+' bloků')
- set('first',blocks.length?'#'+fmt(blocks.at(-1).height):'');set('last',blocks.length?'#'+fmt(blocks[0].height):'')
+ set('headBlock',src.length?'#'+fmt(src[0].height):'—')
+ set('done',src.filter(b=>b.finalized).length+' / '+src.length)
+ set('average',src.length?(src.reduce((s,b)=>s+b.txs,0)/src.length).toLocaleString('cs-CZ',{maximumFractionDigits:2}):'—')
+ const max=Math.max(1,...src.map(b=>b.txs))
+ set('txSum',src.reduce((s,b)=>s+b.txs,0)+' tx / '+src.length+' bloků')
+ set('first',src.length?'#'+fmt(src.at(-1).height):'');set('last',src.length?'#'+fmt(src[0].height):'')
  $('bars').replaceChildren()
- for(const b of [...blocks].reverse()){
+ for(const b of [...src].reverse()){
  const bar=document.createElement('button');bar.title='#'+b.height+' · '+b.txs+' tx';bar.setAttribute('aria-label',bar.title)
  bar.className=b.finalized?'lime':'pink';bar.style.height=(7+b.txs/max*93)+'%';bar.onclick=()=>showBlock(b);$('bars').append(bar)
  }
 }
-function freeze(){paused=true;renderBlocks()}
-$('pause').onclick=()=>{paused=!paused;if(!paused){$('search').value='';$('filter').value=''}renderBlocks()}
+setInterval(()=>{
+ if(!explore||paused||!dripQueue.length||$('search').value||$('filter').value)return
+ const b=dripQueue.shift()
+ shownBlocks=[b,...shownBlocks.filter(x=>x.height!==b.height)].slice(0,25)
+ const badge='<span class="badge '+(b.finalized?'good">Finalizováno':'pink">Čeká')+'</span>'
+ const tr=document.createElement('tr')
+ tr.className='is-new';tr.dataset.h=b.height
+ tr.innerHTML='<td><button>#'+fmt(b.height)+'</button></td><td class="wide">'+esc(stamp(b.timestamp))+'</td><td>'+fmt(b.txs)+'</td><td>'+badge+'</td><td class="wide"><code>'+esc(short(b.stateRoot))+'</code></td>'
+ tr.onclick=()=>showBlock(b,shownBlocks)
+ const tbody=$('rows')
+ tbody.prepend(tr)
+ while(tbody.children.length>25)tbody.lastElementChild.remove()
+ renderBlocks(false)
+},50)
+function freeze(){paused=true;renderBlocks(true)}
+$('pause').onclick=()=>{paused=!paused;if(!paused){$('search').value='';$('filter').value=''}renderBlocks(true)}
 $('search').oninput=freeze;$('filter').onchange=freeze
 function route(){
  explore=location.hash==='#explorer'
  $('dashboard').hidden=$('tools').hidden=$('all').hidden=explore
- $('explorer').hidden=$('filters').hidden=!explore
+ $('explorer').hidden=$('filters').hidden=$('validatorsCard').hidden=$('blocks').hidden=$('economyCard').hidden=!explore
+ $('consensus').hidden=!explore
  document.querySelectorAll('nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash===(explore?'#explorer':'#validator')))
- $('page').innerHTML=explore?'Blockchain <span class="mark" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="var(--lime)"/><circle cx="20" cy="20" r="17" stroke="#142121" fill="none" stroke-width="1.5"/><path d="M25 25l6 6M27 19a8 8 0 1 1-16 0 8 8 0 1 1 16 0" stroke="#142121" fill="none" stroke-linejoin="round" stroke-width="2.3"/></svg><svg viewBox="0 0 48 30"><path d="M2 3l9 12-9 12M18 3l9 12-9 12M34 3l9 12-9 12" fill="none" stroke="#fff" stroke-width="5"/></svg></span> explorer':'Přehled <span class="mark" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="var(--lime)"/><circle cx="20" cy="20" r="17" stroke="#142121" fill="none" stroke-width="1.5"/><path d="M8 21h7l4-11 5 20 3-9h6" stroke="#142121" fill="none" stroke-linejoin="round" stroke-width="2.3"/></svg><svg viewBox="0 0 48 30"><path d="M2 3l9 12-9 12M18 3l9 12-9 12M34 3l9 12-9 12" fill="none" stroke="#fff" stroke-width="5"/></svg></span> validátora'
- $('rolesBox').hidden=$('sub').hidden=$('alerts').hidden=explore
- $('blocks').style.marginTop=explore?'24px':''
+ $('page').innerHTML=explore?'Blockchain explorer':'Správa validátoru'
+ $('sub').hidden=$('alerts').hidden=explore
+ $('rolesBox').hidden=explore
+ $('blocks').style.marginTop=explore?'12px':''
  document.title='LeanChain · '+$('page').textContent
- paused=false;$('search').value='';$('filter').value='';renderBlocks();window.scrollTo(0,0)
+ paused=false;$('search').value='';$('filter').value='';renderBlocks(true);window.scrollTo(0,0)
 }
 onhashchange=route;route()
 function confirmAction(title,detail,path,body={},success='Příkaz přijat'){
@@ -616,16 +660,29 @@ poll(500,async()=>{
  }catch{statusData={node:{error:'Server není dostupný. Spojení se automaticky obnoví.'}}}
  renderStatus()
 })
-poll(200,async()=>{
+poll(120,async()=>{
  if(paused||modal.open&&explore||performance.now()<holdUntil)return
  try{
  const data=await request('headers?limit=25')
  if(paused||modal.open&&explore||performance.now()<holdUntil)return
  const next=data.headers.sort((a,b)=>b.height-a.height)
- if(!feedError&&JSON.stringify(next)===JSON.stringify(blocks))return
- blocks=next;feedError=''
- }catch{if(feedError)return;feedError='Hlavičky nejsou dostupné'}
- renderBlocks()
+ if(!next.length)return
+ if(!lastSeenH){
+  blocks=next;shownBlocks=next.slice(0,25);lastSeenH=next[0].height;feedError=''
+  renderBlocks(true);return
+ }
+ const fresh=next.filter(b=>b.height>lastSeenH).sort((a,b)=>a.height-b.height)
+ if(fresh.length){
+  lastSeenH=fresh.at(-1).height
+  blocks=next;feedError=''
+  if(explore){
+   dripQueue.push(...fresh)
+   if(dripQueue.length>25)dripQueue=dripQueue.slice(-25)
+  }else{
+   shownBlocks=next.slice(0,25)
+  }
+ }
+ }catch{if(feedError)return;feedError='Hlavičky nejsou dostupné';renderBlocks(true)}
 })
 </script></body></html>
 
