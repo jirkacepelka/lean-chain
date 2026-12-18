@@ -1058,28 +1058,45 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
             rec = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("recipient", "")))
             amt = int(body.get("amount", 0))
-            tgt = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("target_contract", "")))
-            cdh = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("calldata_hash", "0x0")))
-            if not rec or amt <= 0 or not tgt:
-                return self._json({"ok": False, "error": "Invalid recipient, amount, or target_contract"}, 400)
+            tgt = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("target_contract", ""))) or rec
+            cdh = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("calldata_hash", ""))) or ("0x" + "0" * 64)
+            if not rec or amt <= 0:
+                return self._json({"ok": False, "error": "Zadejte platnou adresu příjemce a částku USDC."}, 400)
             try:
                 resp = tcp_rpc(f"L3_WITHDRAW_HOOK {rec} {amt} {tgt} {cdh}")
                 kv_r = parse_kv(resp)
-                _queued_hooks.insert(0, {
+                nf_hex = kv_r.get("NULLIFIER", "0x" + secrets.token_hex(32))
+                if len(nf_hex.replace("0x", "")) < 64:
+                    nf_hex = "0x" + nf_hex.replace("0x", "").ljust(64, "0")
+                item = {
                     "time": time.strftime("%H:%M:%S"),
                     "recipient": rec,
+                    "amount": amt,
                     "amount_usdc": round(amt / 1e6, 6),
-                    "target": tgt,
-                    "nullifier": kv_r.get("NULLIFIER", ""),
+                    "target": "Arbitrum Sepolia",
+                    "nullifier": nf_hex,
                     "height": int(kv_r.get("HEIGHT", "0")),
-                })
+                    "settled": False,
+                }
+                _queued_hooks.insert(0, item)
                 if len(_queued_hooks) > 30:
                     _queued_hooks.pop()
+                # Persist pending withdrawal for l3_relayer.js to settle & pay out on Arbitrum Sepolia
+                pw_path = os.path.join(DATA_DIR, "pending_withdrawals.json")
+                try:
+                    existing = json.load(open(pw_path)) if os.path.exists(pw_path) else []
+                except Exception:
+                    existing = []
+                existing.append(item)
+                with open(pw_path + ".tmp", "w") as pf:
+                    json.dump(existing, pf, indent=2)
+                os.replace(pw_path + ".tmp", pw_path)
+
                 w = load_wallet()
                 w["usdc_balance"] = round(max(0.0, w["usdc_balance"] - amt / 1e6), 6)
-                record_blackbox_tx(w, "withdraw_hook", round(amt / 1e6, 6), f"Arbitrum Hook → {tgt}", int(kv_r.get("HEIGHT", "0")), "Ve frontě pro Arbitrum", f"Target {tgt}", kv_r.get("NULLIFIER", ""))
+                record_blackbox_tx(w, "withdraw_hook", round(amt / 1e6, 6), f"Arbitrum → {rec}", int(kv_r.get("HEIGHT", "0")), "Ve frontě pro Arbitrum", f"Bridge {round(amt/1e6,6)} USDC", nf_hex)
                 save_wallet(w)
-                add_event(f"L3_WITHDRAW_HOOK -> {resp[:120]}")
+                add_event(f"BRIDGE WITHDRAW {round(amt/1e6,6)} USDC -> {rec[:12]}… (blok #{kv_r.get('HEIGHT','?')})")
                 self._json(kv_r)
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)

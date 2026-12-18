@@ -3298,7 +3298,7 @@ function bridgeReceipt(){
 function depositDialog(){
  if(writeBusy)return
  if(pendingBridge)return bridgeReceipt()
- panel('Bridge a DeFi',bridgeTabs(true)+`<div class="routeNote">Arbitrum Sepolia ${icon('arrow')} LeanChain escrow</div>
+ panel('Bridge',bridgeTabs(true)+`<div class="routeNote">Arbitrum Sepolia ${icon('arrow')} LeanChain escrow</div>
  <div id="depositInfo">Testovací vklad do ${arb(ROLLUP)}<p>Uzel připisuje vklady pevnému testovacímu příjemci. Vaše 0zk peněženka tyto USDC neobdrží.</p></div>
  <div id="depositFields"><button id="connectEvm" class="primary">Připojit peněženku na Arbitru</button></div>`)
  $('withdrawTab').onclick=()=>operation('bridge')
@@ -3407,7 +3407,7 @@ function bindAmount(form,op,limit){
 }
 function operation(op){
  if(writeBusy)return toast('Čekám na dokončení předchozí operace.')
- const title={send:'Odeslat USDC',stake:'Staking USDC',bridge:'Bridge a DeFi'}[op]
+ const title={send:'Odeslat USDC',stake:'Staking USDC',bridge:'Bridge'}[op]
  panel(title,'<form id="operation" autocomplete="off" class="stack"></form><div class="notice error" role="alert" id="formError"></div>')
  const form=$('operation')
  if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Adresa příjemce','required pattern="0zk[a-zA-Z0-9]+" placeholder="0zk…"')}${field('memo','Šifrované memo (volitelné)','maxlength="120" placeholder="Zpráva pro příjemce"')}<div class="between"><small>Poplatek za převod</small><b>0,001 USDC</b></div><button class="primary">Zkontrolovat převod</button>`
@@ -3427,16 +3427,9 @@ function operation(op){
  }
  if(op==='bridge'){
  form.innerHTML=`${bridgeTabs(false)}<div class="routeNote">LeanChain ${icon('arrow')} Arbitrum Sepolia</div>
- <label>Cíl výběru<select name="protocol"><option>Arbitrum Sepolia</option><option>Aave V3</option><option>Uniswap</option></select></label>
  ${amountField()}${field('recipient','Příjemce na Arbitru',`placeholder="0x…" pattern="${address}" required`)}
- <div class="stack tight">${field('target_contract','Cílový kontrakt',`placeholder="0x…" pattern="${address}" required`)}${field('calldata_hash','Hash calldata (32 bajtů)',`placeholder="0x…" pattern="${hash}" required`)}
- <small id="hookNote"></small></div><details><summary>Rollup Escrow a vypořádání</summary>${arb(wallet.rollup_address||ROLLUP)}<p class="small">Uzel zařadí výběr do fronty. Při chybě před dalším pokusem zkontrolujte zůstatek a mempool.</p></details><button class="primary">Zkontrolovat výběr</button>`
- const f=form.elements
+ <details><summary>Rollup Escrow a vypořádání</summary>${arb(wallet.rollup_address||ROLLUP)}<p class="small">Uzel zařadí výběr do fronty a relayer jej vypořádá na Arbitrum Sepolia v dalším Validium batchi.</p></details><button class="primary">Zkontrolovat výběr</button>`
  $('depositTab').onclick=depositDialog
- f.protocol.onchange=()=>{
- for(const x of [f.target_contract,f.calldata_hash])x.value=''
- set('hookNote','Zadejte ověřený kontrakt a hash připraveného volání pro '+f.protocol.value+'.')
- };f.protocol.onchange()
  }
  bindAmount(form,op)
 
@@ -3456,11 +3449,11 @@ function operation(op){
  rows.push(['Příjemce',esc(data.recipient)],['Memo',esc(data.memo||'—')],['Poplatek','0,001 USDC'],['Celkem',cash((micro+fee)/1e6)])
  }
  if(op==='bridge'){
- if([wallet.rollup_address,wallet.usdc_address,data.recipient].some(x=>x?.toLowerCase()===data.target_contract.toLowerCase())||[data.recipient,data.target_contract].some(x=>/^0x0+$/.test(x)))throw Error('Použijte nenulového příjemce a samostatný cílový kontrakt odlišný od USDC i rollupu.')
+ if(/^0x0+$/.test(data.recipient))throw Error('Zadejte platnou nenulovou adresu příjemce na Arbitrum Sepolia.')
  path='l3/withdraw-hook'
  delete payload.amount_usdc
- Object.assign(payload,{amount:micro,recipient:data.recipient,target_contract:data.target_contract,calldata_hash:data.calldata_hash})
- rows.push(['Síť','Arbitrum Sepolia'],['Cíl',esc(data.protocol)],['Příjemce',esc(data.recipient)],['Cílová adresa',esc(payload.target_contract)],['Hash volání',esc(payload.calldata_hash)])
+ Object.assign(payload,{amount:micro,recipient:data.recipient})
+ rows.push(['Síť','Arbitrum Sepolia'],['Příjemce',esc(data.recipient)],['Vypořádání','Další Validium batch (~10 s)'])
  }
  confirmOp(({send:'Potvrdit převod',stake:'Potvrdit vklad bondu',unstake:'Potvrdit uvolnění bondu',bridge:'Potvrdit výběr'})[kind],details(rows),async()=>{
  try{

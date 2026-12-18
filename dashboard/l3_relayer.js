@@ -97,7 +97,22 @@ async function main() {
         const newRoot = toBytes32(st.ROOT);
         const cmRoot = toBytes32(st.CM_ROOT);
         const nfRoot = toBytes32(st.NF_ROOT);
-        const wdRoot = ethers.ZeroHash;
+
+        // Pick up next pending USDC withdrawal from /data/pending_withdrawals.json (if any)
+        const pwPath = path.join(process.env.LEANCHAIN_DATA_DIR || "/data", "pending_withdrawals.json");
+        let pendingWds = [];
+        let activeWd = null;
+        if (fs.existsSync(pwPath)) {
+          try { pendingWds = JSON.parse(fs.readFileSync(pwPath, "utf8")); } catch (_) {}
+          activeWd = pendingWds.find((w) => !w.settled);
+        }
+        let wdRoot = ethers.ZeroHash;
+        if (activeWd) {
+          wdRoot = ethers.solidityPackedKeccak256(
+            ["address", "uint256", "bytes32"],
+            [activeWd.recipient, BigInt(activeWd.amount), toBytes32(activeWd.nullifier)]
+          );
+        }
 
         const digest = ethers.solidityPackedKeccak256(
           ["string", "uint256", "uint64", "uint64", "bytes32", "bytes32", "bytes32", "bytes32", "bytes32", "uint64"],
@@ -108,6 +123,24 @@ async function main() {
         console.log(`[l3-relayer] Settling L3 batch #${onChainH} -> #${l3H} | tx=${tx.hash}`);
         const rcpt = await tx.wait();
         console.log(`[l3-relayer] SETTLED on Arbitrum! block=${rcpt.blockNumber} gasUsed=${rcpt.gasUsed}`);
+
+        if (activeWd) {
+          try {
+            const escrow = await rollup.totalEscrowedUSDC();
+            if (escrow >= BigInt(activeWd.amount)) {
+              const txWd = await rollup.withdrawUSDC(l3H, activeWd.recipient, BigInt(activeWd.amount), toBytes32(activeWd.nullifier), []);
+              await txWd.wait();
+              console.log(`[l3-relayer] PAID OUT ${activeWd.amount_usdc} USDC to ${activeWd.recipient} | tx=${txWd.hash}`);
+            } else {
+              console.log(`[l3-relayer] Escrow (${escrow}) < withdrawal (${activeWd.amount}); deposit USDC to Escrow to enable payout.`);
+            }
+            activeWd.settled = true;
+            fs.writeFileSync(pwPath + ".tmp", JSON.stringify(pendingWds, null, 2));
+            fs.renameSync(pwPath + ".tmp", pwPath);
+          } catch (we) {
+            console.error("[l3-relayer] withdrawUSDC err:", we.message || we);
+          }
+        }
       }
     } catch (e) {
       console.error("[l3-relayer] tick err:", e.message || e);
