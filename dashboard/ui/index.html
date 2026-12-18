@@ -445,6 +445,22 @@ button,.button{border-radius:12px}.primary,.walletActions button,.walletSmall bu
 #connectEvm{width:100%}
 nav a[aria-current=page]{background:var(--paper);color:var(--ink)}
 header .wrap.bar{max-width:none;width:100%;padding-inline:clamp(16px,2vw,32px)}
+@keyframes cctpIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes cctpPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+@keyframes cctpSlide{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.cctpDock{position:fixed;right:20px;bottom:20px;z-index:60;width:min(360px,calc(100vw - 28px));display:flex;flex-direction:column;gap:10px;pointer-events:none}
+.cctpCard{pointer-events:auto;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 14px 36px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:9px;animation:cctpIn .28s ease-out}
+.cctpHead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:700}
+.cctpDot{width:8px;height:8px;border-radius:99px;background:var(--jade);display:inline-block;margin-right:7px;animation:cctpPulse 1.4s ease-in-out infinite}
+.cctpDot.done{animation:none;background:var(--jade)}
+.cctpBar{height:6px;border-radius:99px;background:var(--bg);overflow:hidden;border:1px solid var(--line)}
+.cctpFill{height:100%;border-radius:99px;background:linear-gradient(90deg,var(--jade),#7be3c3,var(--jade));background-size:200% 100%;animation:cctpSlide 2.2s linear infinite;transition:width .5s cubic-bezier(.22,1,.36,1)}
+.cctpFill.done{animation:none;background:var(--jade)}
+.cctpSteps{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.cctpSteps .on{color:var(--ink);font-weight:600}
+.cctpLinks{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px}
+.cctpClose{background:none;border:0;color:var(--muted);padding:2px 6px;font-size:15px;line-height:1;cursor:pointer}
+.cctpClose:hover{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -460,7 +476,7 @@ header .wrap.bar{max-width:none;width:100%;padding-inline:clamp(16px,2vw,32px)}
 <div id="alert" role="status" class="notice error"></div><div id="upgrade"></div>
 <div id="view" class="stack"></div>
 </main>
-<dialog id="modal"></dialog><div id="toast" role="status" hidden></div>
+<dialog id="modal"></dialog><div id="toast" role="status" hidden></div><div id="cctpDock" class="cctpDock" hidden></div>
 <script>
 /*
 qrcode-generator 2.0.4, Copyright (c) 2009 Kazuhiko Arase
@@ -3269,6 +3285,50 @@ async function claimCctpWithdraw(w,btn){
  toast('USDC vyzvednuto na '+c.name)
  refreshWallet()
 }
+const dismissedCctp=new Set(JSON.parse(sessionStorage.getItem('lc_cctp_dismissed')||'[]'))
+function dismissCctp(id){dismissedCctp.add(id);try{sessionStorage.setItem('lc_cctp_dismissed',JSON.stringify([...dismissedCctp].slice(-30)))}catch{};if(wallet)renderCctpDock(wallet)}
+function renderCctpDock(w){
+ const dock=$('cctpDock');if(!dock||!w)return
+ const cards=[]
+ const claimMap=[]
+ for(const d of (w.cctp_deposits||[]).slice(0,4)){
+  const id='dep:'+d.tx_hash
+  if(d.status==='completed'&&dismissedCctp.has(id))continue
+  const done=d.status==='completed',pct=done?100:60
+  const ch=BRIDGE_CHAINS[d.source_chain]
+  cards.push(`<div class="cctpCard">
+   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Vklad ${cash(d.amount_usdc)} · ${esc(ch?.name||d.source_chain)}</span>${done?`<button class="cctpClose" data-dismiss="${esc(id)}" title="Zavřít">×</button>`:`<span class="tag">CCTP V2</span>`}</div>
+   <div class="cctpBar"><div class="cctpFill ${done?'done':''}" style="width:${pct}%"></div></div>
+   <div class="cctpSteps"><span class="on">1. Spáleno</span><span class="on">2. Circle atestace</span><span class="${done?'on':''}">3. Escrow 1:1</span></div>
+   <div class="cctpLinks">
+    ${d.tx_hash?`<a target="_blank" rel="noopener noreferrer" href="https://testnet.routescan.io/tx/${esc(d.tx_hash)}">CCTP Explorer ↗</a>`:'<span></span>'}
+    ${d.arb_escrow_tx?`<a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${esc(d.arb_escrow_tx)}">Arbiscan ↗</a>`:`<small class="muted">${done?'Připsáno 1:1':'Čeká na Circle…'}</small>`}
+   </div></div>`)
+ }
+ for(const x of (w.cctp_withdrawals||[]).slice(0,4)){
+  if(!x.dest_chain||x.dest_chain==='arbitrum-sepolia')continue
+  const id='wd:'+(x.nullifier||x.cctp_burn_tx||x.time)
+  const st=x.cctp_status||'queued'
+  if(st==='completed'&&dismissedCctp.has(id))continue
+  const done=st==='completed',claim=st==='ready_to_claim',att=st==='attesting'
+  const pct=done?100:claim?85:att?60:25
+  const ch=BRIDGE_CHAINS[x.dest_chain]
+  const claimIdx=claim?(claimMap.push(x)-1):-1
+  const statusTxt=done?'Doručeno ✓':claim?'Připraveno k vyzvednutí':att?'Circle atestace…':'Ve frontě na L3 batch'
+  cards.push(`<div class="cctpCard">
+   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Výběr ${cash(x.amount_usdc)} → ${esc(ch?.name||x.dest_chain)}</span>${done?`<button class="cctpClose" data-dismiss="${esc(id)}" title="Zavřít">×</button>`:`<span class="tag">${esc(statusTxt)}</span>`}</div>
+   <div class="cctpBar"><div class="cctpFill ${done?'done':''}" style="width:${pct}%"></div></div>
+   <div class="cctpSteps"><span class="on">1. L3 fronta</span><span class="${att||claim||done?'on':''}">2. Circle CCTP</span><span class="${done?'on':''}">3. Doručeno</span></div>
+   <div class="cctpLinks">
+    ${x.cctp_burn_tx?`<a target="_blank" rel="noopener noreferrer" href="https://testnet.routescan.io/tx/${esc(x.cctp_burn_tx)}">CCTP Explorer ↗</a>`:`<small class="muted">Čeká na Arbitrum batch</small>`}
+    ${claim?`<button class="primary tiny" data-dock-claim="${claimIdx}">Vyzvednout USDC</button>`:(x.dest_tx&&ch?`<a target="_blank" rel="noopener noreferrer" href="${ch.explorer}/tx/${esc(x.dest_tx)}">${esc(ch.name.split(' ')[0])}Scan ↗</a>`:(done?'<small class="muted">Hotovo</small>':''))}
+   </div></div>`)
+ }
+ dock.hidden=!cards.length
+ dock.innerHTML=cards.join('')
+ dock.querySelectorAll('[data-dismiss]').forEach(b=>b.onclick=()=>dismissCctp(b.dataset.dismiss))
+ dock.querySelectorAll('[data-dock-claim]').forEach(b=>{const wd=claimMap[Number(b.dataset.dockClaim)];b.onclick=()=>action(b,()=>claimCctpWithdraw(wd,b),'alert')})
+}
 function walletPage(){
  view.innerHTML=`<div class="notice error" id="walletIssue"></div>
  <div id="walletBody" hidden>
@@ -3283,7 +3343,6 @@ function walletPage(){
  <div class="between"><div><span class="moneyLabel">Stakováno</span><strong class="apy" id="stakeHint"></strong><b id="stake"></b></div><button data-op="stake">${icon('stake')}Staking</button></div>
  <div class="between"><div><span class="moneyLabel">Nevyzvednuté odměny</span><b id="rewards"></b></div><button id="claim">${icon('claim')}Vyzvednout</button></div>
  </section></div>
- <section class="card stack" id="cctpBox" hidden><h2>Cross-Chain převody (Circle CCTP)</h2><div id="cctpRows" class="stack tight"></div></section>
  <section class="walletHistory"><div class="between"><h2>Historie transakcí</h2>
  <select id="filterHistory" aria-label="Typ transakce"><option value="">Všechny operace</option>${Object.entries(kinds).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></div>
  <div class="scroll"><table><thead><tr><th>Operace</th><th class="wide">Cíl</th><th class="wide">Blok</th><th class="statusCol">Stav</th><th>Částka v USDC</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
@@ -3348,11 +3407,7 @@ async function refreshWallet(){
  const sh=activeShielded()
  if($('keplrBtn'))$('keplrBtn').innerHTML=keplrBox?`${icon('wallet')}${esc(keplrBox.name)} · ${esc(short(keplrBox.evm))} (Odpojit)`:`${icon('wallet')}Připojit Keplr`
  html('address',`<span class="mono" title="${esc(sh)}">${esc(short(sh))}</span>${copyBtn(sh)}${keplrBox?' <span class="tag ok">Keplr Black-Box</span>':''}`)
- const activeDeps=(w.cctp_deposits||[]).filter(d=>d.status!=='completed')
- const activeWds=(w.cctp_withdrawals||[]).filter(x=>x.dest_chain&&x.dest_chain!=='arbitrum-sepolia'&&x.cctp_status!=='completed')
- const cctpItems=[...activeDeps.map(d=>`<div class="between"><span><strong>Vklad ${cash(d.amount_usdc)}</strong> · ${esc(BRIDGE_CHAINS[d.source_chain]?.name||d.source_chain)}</span><span class="tag">${d.status==='attesting'?'Čeká na Circle atestaci':'Zpracovává se'}</span></div>`),
-  ...activeWds.map((x,i)=>`<div class="between"><span><strong>Výběr ${cash(x.amount_usdc)}</strong> → ${esc(BRIDGE_CHAINS[x.dest_chain]?.name||x.dest_chain)}</span>${x.cctp_status==='ready_to_claim'?`<button class="primary tiny" data-claim-cctp="${i}">Vyzvednout USDC</button>`:`<span class="tag">${x.cctp_status==='attesting'?'Circle atestace…':'Ve frontě'}</span>`}</div>`)]
- if($('cctpBox')){$('cctpBox').hidden=!cctpItems.length;html('cctpRows',cctpItems.join(''));$('cctpRows').querySelectorAll('[data-claim-cctp]').forEach(b=>{const wd=activeWds[Number(b.dataset.claimCctp)];b.onclick=()=>action(b,()=>claimCctpWithdraw(wd,b),'walletIssue')})}
+ renderCctpDock(w)
  renderHistory()
  if($('operation'))$('operation').updateFunds()
  }catch(e){if(g===generation&&id===walletRequest){set('walletIssue',e.message);$('loadingWallet').hidden=true;$('walletBody').hidden=true}}
@@ -3890,6 +3945,7 @@ poll(500,statusTick)
 poll(200,headersTick)
 poll(500,async()=>{if(route==='explorer/mempool')await pageTick()})
 poll(3500,async()=>{if(['wallet','explorer/txs','explorer/settlements','explorer/nodes'].includes(route))await pageTick()})
+poll(4500,async()=>{if(route!=='wallet'&&!isDemo){try{const w=await api('wallet');renderCctpDock(w)}catch{}}})
 setInterval(drip,50)
 </script>
 </body>
