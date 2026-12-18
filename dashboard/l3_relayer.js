@@ -125,8 +125,23 @@ async function main() {
   }
   const provider = new ethers.JsonRpcProvider(RPC_URL);
   const wallet = new ethers.Wallet(SIGNER_KEY, provider);
-  const abiPath = path.join(__dirname, "..", "contracts", "artifacts", "LeanChainL3Rollup.json");
-  const abi = JSON.parse(fs.readFileSync(abiPath, "utf8")).abi;
+  const abiCandidates = [
+    path.join(__dirname, "..", "contracts", "artifacts", "LeanChainL3Rollup.json"),
+    "/opt/leanchain/contracts/artifacts/LeanChainL3Rollup.json",
+  ];
+  const abiPath = abiCandidates.find((p) => fs.existsSync(p));
+  const abi = abiPath ? JSON.parse(fs.readFileSync(abiPath, "utf8")).abi : [
+    "function processedDepositCount() view returns (uint64)",
+    "function nextDepositId() view returns (uint64)",
+    "function deposits(uint64) view returns (address depositor, uint256 amount, bytes32 noteCommitment, uint64 l3Block)",
+    "function l3Height() view returns (uint64)",
+    "function stateRoot() view returns (bytes32)",
+    "function totalEscrowedUSDC() view returns (uint256)",
+    "function depositUSDC(uint256,bytes32,bytes) returns (uint64)",
+    "function submitBatch(uint64,bytes32,bytes32,bytes32,bytes32,uint64,bytes)",
+    "function withdrawUSDC(uint64,address,uint256,bytes32,bytes32[])",
+    "event BatchSubmitted(uint64 indexed l3Height, bytes32 stateRoot, bytes32 commitmentRoot, bytes32 nullifierRoot, bytes32 withdrawalRoot)",
+  ];
   const rollup = new ethers.Contract(ROLLUP_ADDR, abi, wallet);
   const arbUsdc = new ethers.Contract(ARB_USDC_ADDR, ERC20_ABI, wallet);
   const arbTm = new ethers.Contract(CCTP_TOKEN_MESSENGER_V2, TM_V2_ABI, wallet);
