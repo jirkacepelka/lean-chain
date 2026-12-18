@@ -444,12 +444,31 @@ button,.button{border-radius:12px}.primary,.walletActions button,.walletSmall bu
 #depositFields textarea{width:100%;padding:12px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px}
 #connectEvm{width:100%}
 nav a[aria-current=page]{background:var(--paper);color:var(--ink)}
-header .wrap.bar{max-width:none;width:100%;padding-inline:clamp(16px,2vw,32px)}
+header .wrap.bar{max-width:none;width:100%;padding-inline:clamp(16px,2vw,32px);justify-content:flex-start;gap:20px}
+header .wrap.bar nav{margin-right:auto}
+.valBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.valSearch{width:min(280px,100%);padding:9px 13px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:13px}
+.valList{display:flex;flex-direction:column;gap:4px}
+.valRow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 16px;border-radius:12px;border:1px solid transparent;cursor:pointer;transition:background .15s,border-color .15s}
+.valRow:hover{background:var(--bg);border-color:var(--line)}
+.valLeft{display:flex;align-items:center;gap:13px;min-width:0}
+.valAvatar{width:36px;height:36px;border-radius:999px;display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;flex:none;letter-spacing:-.02em}
+.valName{font-weight:700;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.valSub{font-size:12px;color:var(--muted);margin-top:2px}
+.valRight{display:flex;align-items:center;gap:18px;flex:none;text-align:right}
+.valPower{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.walletGate{max-width:480px;margin:28px auto;padding:28px;gap:18px}
+.walletHero3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.walletStat{padding:20px;border-radius:14px;border:1px solid var(--line);background:var(--paper);display:flex;flex-direction:column;gap:8px}
+.walletStat .big{font-size:28px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.walletStat .sub{font-size:12px;color:var(--muted)}
+.walletBar{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+@media(max-width:740px){.walletHero3{grid-template-columns:minmax(0,1fr)}}
 @keyframes cctpIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes cctpPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
 @keyframes cctpSlide{0%{background-position:200% 0}100%{background-position:-200% 0}}
-.cctpDock{position:fixed;right:20px;bottom:20px;z-index:60;width:min(360px,calc(100vw - 28px));display:flex;flex-direction:column;gap:10px;pointer-events:none}
-.cctpCard{pointer-events:auto;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 14px 36px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:9px;animation:cctpIn .28s ease-out}
+.cctpDock{position:fixed;right:20px;bottom:20px;z-index:60;width:min(370px,calc(100vw - 28px));display:flex;flex-direction:column;gap:10px;pointer-events:none}
+.cctpCard{pointer-events:auto;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 14px 36px rgba(0,0,0,.38);display:flex;flex-direction:column;gap:9px;animation:cctpIn .28s ease-out}
 .cctpHead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:700}
 .cctpDot{width:8px;height:8px;border-radius:99px;background:var(--jade);display:inline-block;margin-right:7px;animation:cctpPulse 1.4s ease-in-out infinite}
 .cctpDot.done{animation:none;background:var(--jade)}
@@ -464,15 +483,15 @@ header .wrap.bar{max-width:none;width:100%;padding-inline:clamp(16px,2vw,32px)}
 </style>
 </head>
 <body>
-<div id="demo" hidden>Simulace bez připojení k uzlu · Nepoužívejte skutečné klíče.</div>
+<div id="demo" hidden>Offline demo mode · Do not use real keys.</div>
 <header><div class="wrap bar">
-<a class="brand" href="#validator"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#299a7a"/><path d="M6 10l10 6 10-6M6 16l10 6 10-6M16 5v25" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>LeanChain</a>
-<nav aria-label="Hlavní navigace"><a href="#validator" data-icon="grid">Validátor</a><a href="#explorer" data-icon="cube">Explorer</a><a href="#wallet" data-icon="wallet">Peněženka</a></nav>
-<div class="actions"><span class="network tag">Arbitrum Sepolia · L3</span><button class="ghost" id="theme" aria-label="Přepnout motiv" title="Přepnout motiv"></button><a class="button ghost" href="#settings" data-icon="settings" aria-label="Nastavení a role"><span>Nastavení</span></a></div>
+<a class="brand" href="#node"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#299a7a"/><path d="M6 10l10 6 10-6M6 16l10 6 10-6M16 5v25" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>LeanChain</a>
+<nav aria-label="Main navigation"><a href="#node" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a><a href="#wallet" data-icon="wallet">Wallet</a></nav>
+<div class="actions"><span class="network tag">Arbitrum Sepolia · L3</span><button class="ghost" id="theme" aria-label="Toggle theme" title="Toggle theme"></button><a class="button ghost" href="#settings" data-icon="settings" aria-label="Settings"><span>Settings</span></a></div>
 </div></header>
 <main class="wrap">
-<div class="between title"><div><h1 id="title"></h1><p id="subtitle"></p></div><div class="row"><span class="tag">USDC PoS</span><span id="live" class="tag">Připojuji…</span></div></div>
-<div class="tabs" id="tabs" hidden><a href="#explorer">Přehled</a><a href="#explorer/blocks">Bloky</a><a href="#explorer/txs">Transakce</a><a href="#explorer/mempool">Mempool</a><a href="#explorer/settlements">Vypořádání</a><a href="#explorer/nodes">Uzly</a></div>
+<div class="between title"><div><h1 id="title"></h1><p id="subtitle"></p></div><div class="row"><span class="tag">USDC PoS</span><span id="live" class="tag">Connecting…</span></div></div>
+<div class="tabs" id="tabs" hidden><a href="#explorer">Overview</a><a href="#explorer/blocks">Blocks</a><a href="#explorer/txs">Transactions</a><a href="#explorer/settlements">Settlements</a><a href="#explorer/nodes">Validators</a></div>
 <div id="alert" role="status" class="notice error"></div><div id="upgrade"></div>
 <div id="view" class="stack"></div>
 </main>
@@ -2889,8 +2908,8 @@ function confirmOp(title,summary,task){
  if(writeBusy)return toast('Čekám na dokončení předchozí operace.')
  const prev=$('operation')?modal.firstElementChild:null
  const previousForm=$('operation')
- panel(title,summary+'<div class="row"><button id="confirm" class="primary">Potvrdit</button><button id="backCancel">Zrušit</button></div>')
- if(prev)set('backCancel','Upravit')
+ panel(title,summary+'<div class="row"><button id="confirm" class="primary">Confirm</button><button id="backCancel">Cancel</button></div>')
+ if(prev)set('backCancel','Edit')
  $('backCancel').onclick=()=>{
  if(!prev)return modal.close()
  if(writeBusy)return
@@ -2898,13 +2917,13 @@ function confirmOp(title,summary,task){
  }
  $('confirm').onclick=e=>action(e.currentTarget,async()=>{
  const b=$('confirm');writeBusy=true;$('backCancel').disabled=true
- try{const message=await task();if(b.isConnected)modal.close();toast(message||'Hotovo')}
+ try{const message=await task();if(b.isConnected&&message!=='__KEEP_MODAL__')modal.close();if(message&&message!=='__KEEP_MODAL__')toast(message)}
  finally{writeBusy=false;if(b.isConnected)$('backCancel').disabled=false}
  },'modalError')
 }
 
 
-// Provoz uzlu
+// Node operations & software upgrades
 function newer(candidate,current){
  const parse=v=>/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/.exec(v)
  const a=parse(candidate),b=parse(current)
@@ -2922,17 +2941,17 @@ function newer(candidate,current){
 let skipTag=''
 function upgrade(n,r){
  const approved=n.UPG_VER===r.tag
- if(route!=='validator'||offline||r.available===false||!newer(r.tag,n.VERSION)||skipTag===r.tag){html('upgrade','');return}
- html('upgrade',`<div class="notice between"><div><b>Nová verze ${esc(r.tag)}</b> · ${esc(n.VERSION)} → ${esc(r.tag)} ${approved?' · schváleno pro blok '+height(n.UPG_HEIGHT):''}</div><div class="row"><button id="accept" class="primary" ${approved?'disabled':''}>Schválit</button><button id="reject">Odmítnout</button></div></div>`)
+ if(route!=='node'||offline||r.available===false||!newer(r.tag,n.VERSION)||skipTag===r.tag){html('upgrade','');return}
+ html('upgrade',`<div class="notice between"><div><b>New release ${esc(r.tag)}</b> · ${esc(n.VERSION)} → ${esc(r.tag)} ${approved?' · scheduled for block '+height(n.UPG_HEIGHT):''}</div><div class="row"><button id="accept" class="primary" ${approved?'disabled':''}>Approve</button><button id="reject">Dismiss</button></div></div>`)
  $('accept').onclick=()=>{
  const target=Number(r.target_height)||Number(n.HEIGHT)+1200
- confirmOp('Schválit aktualizaci',details([['Verze',esc(r.tag)],['Cílový blok',height(target)],['Zdroj',esc(r.download_url||'Aktualizace kontejneru')],['SHA-256',esc(r.sha256||'—')]]),async()=>{
- if(!Number.isSafeInteger(target)||target<=Number(statusData.node?.HEIGHT))throw Error('Cílový blok již není v budoucnosti.')
+ confirmOp('Approve Upgrade',details([['Version',esc(r.tag)],['Target Block',height(target)],['Source',esc(r.download_url||'Container release')],['SHA-256',esc(r.sha256||'—')]]),async()=>{
+ if(!Number.isSafeInteger(target)||target<=Number(statusData.node?.HEIGHT))throw Error('Target block is already in the past.')
  await api('upgrade/approve',{version:r.tag,target_height:target,download_url:r.download_url||'',sha256:r.sha256||''})
- return 'Aktualizace schválena.'
+ return 'Upgrade scheduled.'
  })
  }
- $('reject').onclick=e=>action(e.currentTarget,async()=>{await api('upgrade/cancel',{});skipTag=r.tag;html('upgrade','');toast('Aktualizace odmítnuta.')})
+ $('reject').onclick=e=>action(e.currentTarget,async()=>{await api('upgrade/cancel',{});skipTag=r.tag;html('upgrade','');toast('Upgrade dismissed.')})
 }
 const sampleSets={cpu:[],ram:[],disk:[]}
 function sample(id,label,val,unit,color,record){
@@ -2943,42 +2962,81 @@ function sample(id,label,val,unit,color,record){
  const points=h.map((x,i)=>[2+156*i/Math.max(1,h.length-1),43-(x-lo)*36/(hi-lo)].join(',')).join(' ')
  html(id,`<div><small>${esc(label)}</small><b>${num(val)} ${unit}</b></div><svg aria-hidden="true" viewBox="0 0 160 50" preserveAspectRatio="none"><defs><linearGradient id="grad${id}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".3"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path d="M0 10H160 M0 26H160 M0 42H160" stroke="#ffffff26" stroke-dasharray="2 4"/>${h.length>1?`<polygon points="2,50 ${points} 158,50" fill="url(#grad${id})"/><polyline points="${points}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`:''}</svg>`)
 }
-const resources=`<section class="card pine resources"><div class="between"><h2>Vytížení uzlu</h2><small>Posledních 30 s</small></div><div class="resource" id="cpu"></div><div class="resource" id="ram"></div><div class="resource" id="disk"></div></section>`
-const events='<section class="card"><div class="between"><h2>Události uzlu</h2><div class="row"><small id="ver"></small><button class="tiny" id="checkRelease">Ověřit verzi</button></div></div><div id="events" class="logs"></div></section>'
+const resources=`<section class="card pine resources"><div class="between"><h2>Node Resources</h2><small>Last 30s</small></div><div class="resource" id="cpu"></div><div class="resource" id="ram"></div><div class="resource" id="disk"></div></section>`
+const events='<section class="card"><div class="between"><h2>Node Events</h2><div class="row"><small id="ver"></small><button class="tiny" id="checkRelease">Check Release</button></div></div><div id="events" class="logs"></div></section>'
 function validator(){
  view.innerHTML=`<section class="kpis">
- ${kpi('chain','Výška řetězce','',true)}
- ${kpi('epoch','Epocha','<span id="epochLabel"></span><span id="track" class="track"></span>')}
- ${kpi('final','Finalita BFT','Poslední finální blok')}
- ${kpi('settled','Vypořádáno na Arbitru','Výška na Arbitrum Sepolia')}
+ ${kpi('chain','Chain Height','',true)}
+ ${kpi('epoch','Epoch','<span id="epochLabel"></span><span id="track" class="track"></span>')}
+ ${kpi('final','BFT Finality','Latest finalized block')}
+ ${kpi('settled','Arbitrum Settled','Arbitrum Sepolia L3 height')}
  </section>
- <div class="split"><section class="card"><div class="between"><h2>Výdělky podle role</h2><a href="#settings" class="small">Nastavení a role ↗</a></div>
- <div class="metrics rule"><div><small>Celkem vyděláno</small><span class="amount" id="earned">—</span></div><div><small>Odhad za 24 hodin</small><span class="amount" id="estimate">—</span></div></div>
- <div class="scroll"><table><thead><tr><th>Aktivní role</th><th>Sazba</th><th>Výdělek (USDC)</th></tr></thead><tbody id="earnings"></tbody></table></div></section>
+ <div class="split"><section class="card stack"><div class="between"><h2>Earnings & Self-Bond</h2><div class="row"><button class="primary tiny" id="selfBondBtn">${icon('stake')}Self-Bond USDC</button><a href="#settings" class="small">Settings ↗</a></div></div>
+ <div class="metrics rule"><div><small>Total Earned</small><span class="amount" id="earned">—</span></div><div><small>24h Estimate</small><span class="amount" id="estimate">—</span></div></div>
+ <div class="scroll"><table><thead><tr><th>Active Role</th><th>Fee Share</th><th>Earned (USDC)</th></tr></thead><tbody id="earnings"></tbody></table></div></section>
  ${resources}</div>${events}`
+ $('selfBondBtn').onclick=async()=>{
+  try{
+   const w=await api('wallet');wallet=w
+   operation('stake','local-validator')
+  }catch(e){toast(e.message)}
+ }
 }
+const VAL_COLORS=['#7c5cff','#e85d75','#299a7a','#e59a24','#3b82f6','#c026d3','#0ea5e9']
+function valColor(name){let h=0;for(const ch of String(name||''))h=(h*31+ch.charCodeAt(0))%VAL_COLORS.length;return VAL_COLORS[Math.abs(h)%VAL_COLORS.length]}
+let cachedValidators=[]
 function nodes(){
- view.innerHTML=`<section class="card stack"><div class="between"><h2>Validátoři sítě (Delegated USDC PoS)</h2><span class="tag ok" id="posBadge">Delegated USDC PoS · 10 epoch unbonding</span></div>
- <div class="scroll"><table><thead><tr><th>Validátor</th><th>Celkový stake</th><th>Šance na epochu</th><th>Komise</th><th>Min. TX poplatek</th><th>Reálné APY</th><th>Stav</th></tr></thead><tbody id="valRows"></tbody></table></div></section>
- <div class="split"><section class="card stack"><div class="between"><h2>Lokální uzel</h2><span class="tag ok">USDC PoS</span></div><div id="nodeInfo"></div></section>${resources}</div>${events}`
+ view.innerHTML=`<section class="card stack">
+ <div class="valBar"><div class="row"><h2 style="margin:0">All validators</h2><small class="muted" id="valCount">0 bonded</small></div>
+ <input type="search" id="valSearch" class="valSearch" placeholder="Search validators…" aria-label="Search validators"></div>
+ <div class="between" style="padding:0 16px;font-size:12px;color:var(--muted)"><span>Validator</span><span>Voting Power</span></div>
+ <div id="valList" class="valList"></div></section>`
+ $('valSearch').oninput=()=>renderValidatorRows()
+}
+function renderValidatorRows(){
+ const q=($('valSearch')?.value||'').trim().toLowerCase()
+ const list=cachedValidators.filter(x=>!q||x.name.toLowerCase().includes(q))
+ set('valCount',cachedValidators.length+' bonded')
+ html('valList',list.map((x,i)=>`<div class="valRow" data-vidx="${i}">
+  <div class="valLeft">
+   <span class="valAvatar" style="background:${valColor(x.name)}">${esc((x.name||'V').slice(0,2).toUpperCase())}</span>
+   <div><div class="valName">${esc(x.name)}${x.is_local?' <span class="tag">This Node</span>':''}</div>
+   <div class="valSub">${num(x.commission_pct,1)}% commission · ${cash(x.total_stake_usdc)} bonded · ${num(x.real_apy_pct,2)}% APY</div></div>
+  </div>
+  <div class="valRight"><div><div class="valPower">${num(x.epoch_chance_pct,2)}%</div><small class="muted">${num(x.min_fee_usdc,4)} USDC fee</small></div><span class="muted">•••</span></div>
+ </div>`).join('')||'<p class="muted" style="padding:16px">No validators match your search.</p>')
+ $('valList').querySelectorAll('[data-vidx]').forEach(el=>{
+  const v=list[Number(el.dataset.vidx)]
+  el.onclick=()=>openValidatorDetail(v)
+ })
+}
+function openValidatorDetail(v){
+ panel(v.name,details([
+  ['Status',`<span class="tag ok">${esc(v.status||'Active PoS')}</span>`],
+  ['Voting Power (Epoch Chance)',`<strong>${num(v.epoch_chance_pct,2)}%</strong>`],
+  ['Total Bonded Stake',cash(v.total_stake_usdc)],
+  ['Commission',num(v.commission_pct,2)+'%'],
+  ['Minimum TX Fee',num(v.min_fee_usdc,4)+' USDC'],
+  ['Real APY (from TX fees)',num(v.real_apy_pct,2)+'%'],
+  ['Unbonding Period','10 epochs (~10s)'],
+ ])+`<div class="row"><button class="primary" id="stakeThisVal">${icon('stake')}Stake with ${esc(v.name)}</button><button id="closeVal">Close</button></div>`)
+ $('closeVal').onclick=()=>modal.close()
+ $('stakeThisVal').onclick=async()=>{
+  try{
+   const w=await api('wallet');wallet=w
+   operation('stake',v.id)
+  }catch(e){toast(e.message)}
+ }
 }
 function drawValidators(v){
- const list=v.validators||[]
- html('valRows',list.map(x=>`<tr>
-  <td><strong>${esc(x.name)}</strong>${x.is_local?' <span class="tag">Tento uzel</span>':''}</td>
-  <td class="mono">${cash(x.total_stake_usdc)}</td>
-  <td><strong>${num(x.epoch_chance_pct,2)} %</strong></td>
-  <td>${num(x.commission_pct,2)} %</td>
-  <td class="mono">${num(x.min_fee_usdc,4)} USDC</td>
-  <td>${num(x.real_apy_pct,2)} %</td>
-  <td><span class="tag ok">${esc(x.status)}</span></td>
- </tr>`).join('')||empty('Žádní registrovaní validátoři.'))
+ cachedValidators=v.validators||[]
+ renderValidatorRows()
 }
 function updateStatus(record=false){
  const {node:n={},validator_stats:v={},sys:s={},release:r={},events:log=[]}=statusData
- const c=statusData.setup?.config||setup?.config||{},size=Number(c.epoch_blocks||20),bt=Number(n.BLOCK_TIME_MS||c.block_time_ms||50)
+ const c=statusData.setup?.config||setup?.config||{},size=Number(c.epoch_blocks||20),bt=Number(v.network_block_time_ms||n.BLOCK_TIME_MS||c.block_time_ms||50)
  offline=!n.ok
- set('live',offline?'Uzel offline':'Uzel online');$('live').className='tag '+(offline?'bad':'ok')
+ set('live',offline?'Node Offline':'Node Online');$('live').className='tag '+(offline?'bad':'ok')
  set('alert',n.error||'')
  upgrade(n,r)
  if(record||$('cpu')){
@@ -2986,23 +3044,22 @@ function updateStatus(record=false){
  sample('ram','RAM / '+num(s.total_ram_mb)+' MB',s.ram_mb,'MB','var(--pink)',record)
  sample('disk','Disk',n.DISK_MB,'MB','#98caef',record)
  }
- if(route==='validator'||route==='explorer/nodes'){
+ if(route==='node'){
  set('subtitle',(c.node_name||'LeanChain')+' · Arbitrum Sepolia L3 Validium')
  set('ver',n.VERSION||'—')
  $('checkRelease').onclick=e=>action(e.currentTarget,async()=>{
  const release=await api('release/check',{})
- toast(release.error||(newer(release.tag,n.VERSION)?'Nová verze '+release.tag:'Novější verze není dostupná.'))
+ toast(release.error||(newer(release.tag,n.VERSION)?'New release '+release.tag:'Node is up to date.'))
  })
- html('events',log.map(x=>'<div>'+esc(x)+'</div>').join('')||'<small>Zatím žádné události</small>')
+ html('events',log.map(x=>'<div>'+esc(x)+'</div>').join('')||'<small>No events yet</small>')
  const active=(v.earnings_by_role||[]).filter(x=>x.active)
- html('nodeInfo',details([['Název',esc(c.node_name)],['Verze',esc(n.VERSION)],['Stav',offline?'Offline':'Aktivní'],['Výška',height(n.HEIGHT)],['Role',active.map(x=>esc(roleName(x))).join(' · ')||'—'],['Rollup',arb(c.l3?.rollup_address||ROLLUP)]]))
- set('chain',height(n.HEIGHT));set('chainHint',num(bt)+' ms / blok · '+num(size*bt/1000)+' s / epocha')
+ set('chain',height(n.HEIGHT));set('chainHint',num(bt)+' ms / block · '+num(size*bt/1000)+' s / epoch')
  set('epoch',num(n.EPOCH));set('final',height(n.FINALIZED));set('settled',height(v.arb_settled_height))
  const progress=Number(n.HEIGHT)%size
- set('epochLabel',num(progress)+' / '+num(size)+' bloků')
+ set('epochLabel',num(progress)+' / '+num(size)+' blocks')
  html('track',Array.from({length:Math.min(50,size)},(_,i)=>'<i class="'+(i<progress/size*Math.min(50,size)?'on':'')+'"></i>').join(''))
  set('earned',cash(v.fees_earned_usdc));set('estimate',cash(v.est_24h_usdc))
- html('earnings',active.map(x=>`<tr><td><span class="role"><span class="tile">${icon(x.id)}</span>${esc(roleName(x))}</span></td><td>${esc(rate(x))}</td><td class="num">${num(x.earned_usdc,4)}</td></tr>`).join('')||empty('Bez aktivních rolí'))
+ html('earnings',active.map(x=>`<tr><td><span class="role"><span class="tile">${icon(x.id)}</span>${esc(x.label||roleName(x))}</span></td><td>${esc(x.rate||'')}</td><td class="num">${num(x.earned_usdc,4)}</td></tr>`).join('')||empty('No active roles'))
  }
  set('tvl',cash(v.arb_escrow_usdc));set('txCount',num(v.txs_processed));set('blockTime',num(bt)+' ms');set('bft',height(n.FINALIZED))
 }
@@ -3044,28 +3101,29 @@ function drip(){
  }
 }
 function feedLabel(){
- set('feed',feedIssue||(paused?'Proud pozastaven':blocks.length?'Živě · '+num(statusData.node?.BLOCK_TIME_MS||50)+' ms / blok':'Čekám na bloky'))
+ const bt=Number(statusData.validator_stats?.network_block_time_ms||statusData.node?.BLOCK_TIME_MS||50)
+ set('feed',feedIssue||(paused?'Feed paused':blocks.length?'Live · '+num(bt)+' ms / block':'Waiting for blocks'))
 }
 function pauseFeed(on){
- paused=on;set('pause',paused?'Pokračovat':'Pozastavit')
+ paused=on;set('pause',paused?'Resume':'Pause')
  if(!on){$('query').value='';$('finality').value='';dripQueue=[];lastHead=-1;headersTick()}
  drawBlocks()
 }
 function blockPage(all){
- view.innerHTML=(all?'':`<div class="kpis">${kpi('tvl','TVL v úschově','Arbitrum Sepolia',true)}${kpi('txCount','Soukromé transakce','Black-Box celkem')}${kpi('blockTime','Čas bloku','L3 Validium')}${kpi('bft','Finalita BFT','Poslední finální blok')}</div>
- <section class="card pine stack"><div class="between"><h2>Transakce v blocích</h2><div class="legend"><i></i>Finální <i></i>Čeká</div></div><div class="chart" id="bars"></div><div class="between"><small id="txSum"></small><b id="latest"></b></div></section>`)+
- `<section class="card stack"><div class="between"><h2>${all?'Bloky':'Posledních 10 bloků'}</h2><div class="row"><small id="feed"></small>${all?'':'<a href="#explorer/blocks">Všechny bloky →</a>'}</div></div>
- ${all?'<div class="tools"><input type="search" id="query" placeholder="Výška nebo kořen stavu" aria-label="Hledat v posledních 25 blocích"><select id="finality" aria-label="Filtr finality"><option value="">Všechny bloky</option><option value="true">Finalizované</option><option value="false">Čekající</option></select><button class="primary" id="pause">Pozastavit</button></div>':''}
- <div class="scroll"><table><thead><tr><th>Blok</th><th class="wide">Čas</th><th>TX</th><th>Finalita BFT</th><th class="wide">Kořen stavu</th></tr></thead><tbody id="blockRows"></tbody></table></div></section>`
+ view.innerHTML=(all?'':`<div class="kpis">${kpi('tvl','Escrow TVL','Arbitrum Sepolia',true)}${kpi('txCount','Private Transactions','Black-Box total')}${kpi('blockTime','Block Time','L3 Validium')}${kpi('bft','BFT Finality','Latest finalized block')}</div>
+ <section class="card pine stack"><div class="between"><h2>Transactions per Block</h2><div class="legend"><i></i>Finalized <i></i>Pending</div></div><div class="chart" id="bars"></div><div class="between"><small id="txSum"></small><b id="latest"></b></div></section>`)+
+ `<section class="card stack"><div class="between"><h2>${all?'Blocks':'Latest 10 Blocks'}</h2><div class="row"><small id="feed"></small>${all?'':'<a href="#explorer/blocks">All blocks →</a>'}</div></div>
+ ${all?'<div class="tools"><input type="search" id="query" placeholder="Height or state root" aria-label="Search latest 25 blocks"><select id="finality" aria-label="Finality filter"><option value="">All blocks</option><option value="true">Finalized</option><option value="false">Pending</option></select><button class="primary" id="pause">Pause</button></div>':''}
+ <div class="scroll"><table><thead><tr><th>Block</th><th class="wide">Time</th><th>TX</th><th>BFT Finality</th><th class="wide">State Root</th></tr></thead><tbody id="blockRows"></tbody></table></div></section>`
  if(all){
  $('pause').onclick=()=>pauseFeed(!paused)
  $('query').oninput=$('finality').onchange=()=>pauseFeed(true)
  }
  drawBlocks();headersTick()
 }
-function blockTag(b){return b.finalized?'<span class="tag ok">Finální</span>':'<span class="tag wait">Čeká</span>'}
+function blockTag(b){return b.finalized?'<span class="tag ok">Finalized</span>':'<span class="tag wait">Pending</span>'}
 function showBlock(b){
- panel('Blok '+height(b.height),details([['Čas',esc(stamp(b.timestamp))],['Transakce',num(b.txs)],['Finalita BFT',blockTag(b)],['Kořen stavu',code(b.stateRoot)]]))
+ panel('Block '+height(b.height),details([['Time',esc(stamp(b.timestamp))],['Transactions',num(b.txs)],['BFT Finality',blockTag(b)],['State Root',code(b.stateRoot)]]))
 }
 function drawBlocks(fresh){
  const body=$('blockRows');if(!body)return
@@ -3073,7 +3131,7 @@ function drawBlocks(fresh){
  const list=blocks.filter(b=>(!f||String(b.finalized)===f)&&(!q||String(b.height).includes(q)||b.stateRoot.toLowerCase().includes(q))).slice(0,$('query')?25:10)
  feedLabel()
  const existing=new Map(Array.from(body.rows,r=>[r.dataset.height,r]))
- if(!list.length){body.innerHTML=empty(blocks.length?'Žádná shoda v posledních 25 blocích.':'Zatím nejsou dostupné bloky.')}
+ if(!list.length){body.innerHTML=empty(blocks.length?'No matching blocks in latest 25.':'No blocks available yet.')}
  else{
  for(const [key,row] of existing)if(!list.some(b=>String(b.height)===key))row.remove()
  list.forEach((b,i)=>{
@@ -3089,8 +3147,8 @@ function drawBlocks(fresh){
  })
  }
  if(!$('bars'))return
- set('latest','Nejnovější blok '+height(blocks[0]?.height))
- set('txSum',num(blocks.reduce((sum,b)=>sum+b.txs,0))+' TX / '+blocks.length+' bloků')
+ set('latest','Latest block '+height(blocks[0]?.height))
+ set('txSum',num(blocks.reduce((sum,b)=>sum+b.txs,0))+' TX / '+blocks.length+' blocks')
  const peak=Math.max(1,...blocks.map(b=>b.txs))
  $('bars').replaceChildren(...[...blocks].reverse().map(b=>{
  const a=document.createElement('button');a.className=b.finalized?'':'pending';a.style.height=(5+95*b.txs/peak)+'%'
@@ -3100,23 +3158,23 @@ function drawBlocks(fresh){
 document.addEventListener('pointerdown',e=>{if(e.target.closest('#bars,#blockRows'))holdUntil=performance.now()+400})
 
 
-// Explorer a soukromé zobrazení transakce
+// Explorer & Private TX Viewer
 const viewerLink=id=>'#explorer/tx/'+encodeURIComponent(id)
 function transactions(){
- view.innerHTML=`<section class="card stack"><div class="between"><h2>Black-Box transakce</h2><small>Posledních 25 záznamů</small></div>
- <form id="lookup" class="tools"><input type="search" required aria-label="Identifikátor transakce" placeholder="ID transakce, nullifier nebo commitment" autocomplete="off"><button class="primary">Vyhledat</button></form>
- <div id="formError" class="notice error"></div><div class="scroll"><table><thead><tr><th>ID transakce</th><th>Blok</th><th class="wide">Čas</th><th class="wide">Commitment</th><th>Poplatek</th></tr></thead><tbody id="txRows"></tbody></table></div></section>`
+ view.innerHTML=`<section class="card stack"><div class="between"><h2>Black-Box Transactions</h2><small>Latest 25 records</small></div>
+ <form id="lookup" class="tools"><input type="search" required aria-label="Transaction identifier" placeholder="Transaction ID, nullifier, or commitment" autocomplete="off"><button class="primary">Lookup</button></form>
+ <div id="formError" class="notice error"></div><div class="scroll"><table><thead><tr><th>Transaction ID</th><th>Block</th><th class="wide">Time</th><th class="wide">Commitment</th><th>Fee</th></tr></thead><tbody id="txRows"></tbody></table></div></section>`
  $('lookup').onsubmit=e=>{
  e.preventDefault();const g=generation,q=e.target.elements[0].value.trim()
  action(e.submitter,async()=>{
- if(!q||/^(txvk_|vk_)/.test(q))throw Error('Zadejte veřejné ID. Viewing Key patří pouze do detailu transakce.')
+ if(!q||/^(txvk_|vk_)/.test(q))throw Error('Enter a public TX ID. Viewing Keys belong inside the TX detail view.')
  const {tx}=await api('tx?id='+encodeURIComponent(q))
  if(g===generation)location.hash=viewerLink(tx.tx_id)
  })
  }
 }
 function drawTransactions(txs){
- html('txRows',txs.map(t=>`<tr data-click><td><a href="${esc(viewerLink(t.tx_id))}"><code>${esc(short(t.tx_id))}</code></a></td><td>${height(t.height)}</td><td class="wide">${esc(stamp(t.timestamp??t.time))}</td><td class="wide"><code>${esc(short(t.commitment))}</code></td><td>${cash(t.fee_usdc)}</td></tr>`).join('')||empty('Zatím žádné transakce.'))
+ html('txRows',txs.map(t=>`<tr data-click><td><a href="${esc(viewerLink(t.tx_id))}"><code>${esc(short(t.tx_id))}</code></a></td><td>${height(t.height)}</td><td class="wide">${esc(stamp(t.timestamp??t.time))}</td><td class="wide"><code>${esc(short(t.commitment))}</code></td><td>${cash(t.fee_usdc)}</td></tr>`).join('')||empty('No transactions yet.'))
  Array.from($('txRows').rows).forEach((row,i)=>{if(txs[i])row.onclick=e=>{if(!e.target.closest('a'))location.hash=viewerLink(txs[i].tx_id)}})
 }
 async function viewer(id){
@@ -3166,27 +3224,16 @@ async function viewer(id){
  }
  lockTx()
 }
-function mempool(){
- view.innerHTML=`<div class="kpis">${kpi('pending','Čekající TX','Mempool',true)}${kpi('queue','Výběrové hooky','Zobrazeno ve frontě')}${kpi('remaining','Do vypořádání','')}${kpi('onchain','Vypořádaná výška','Arbitrum Sepolia')}</div>
- <section class="card stack"><h2>Fronta výběrů USDC a DeFi</h2><div class="scroll"><table><thead><tr><th>Čas</th><th>USDC</th><th>Příjemce</th><th>Cílový kontrakt</th><th>Nullifier</th><th>Blok</th></tr></thead><tbody id="queueRows"></tbody></table></div></section>`
-}
-function drawPool(m){
- const l=m.l3_settlement,queue=m.queued_hooks||[]
- set('pending',num(m.pending_txs));set('queue',num(queue.length));set('onchain',height(l.onchain_height))
- set('remaining',!l.enabled?'Vypnuto':l.blocks_until_settle===0?'Čeká na dávku':num(l.blocks_until_settle)+' bloků')
- set('remainingHint',l.enabled?'Každých '+num(l.settle_every_blocks)+' bloků · ≈ '+num(l.blocks_until_settle*m.block_time_ms/1000)+' s':'Vypořádání L3 není aktivní')
- html('queueRows',queue.map(h=>`<tr><td>${esc(h.time)}</td><td>${num(h.amount_usdc,2)}</td>${[h.recipient,h.target,h.nullifier].map(x=>`<td><code title="${esc(x)}">${esc(short(x))}</code>${x?copyBtn(x):''}</td>`).join('')}<td>${height(h.height)}</td></tr>`).join('')||empty('Žádné výběry ve frontě.'))
-}
 function settlements(){
- view.innerHTML=`<div class="kpis">${kpi('sOnchain','Vypořádaná výška','Arbitrum Sepolia',true)}${kpi('sEscrow','Escrow TVL','1:1 krytí USDC')}${kpi('sCadence','Kadence dávek','')}${kpi('sCount','Historie dávek','Validium batches')}</div>
- <section class="card stack"><div class="between"><h2>Historie vypořádání na Arbitrum Sepolia</h2><span id="sRollupLink"></span></div>
- <div class="scroll"><table><thead><tr><th>Výška L3</th><th>Arbitrum blok</th><th>State Root</th><th>Commitment Root</th><th>Transakce</th></tr></thead><tbody id="settlementRows"></tbody></table></div></section>`
+ view.innerHTML=`<div class="kpis">${kpi('sOnchain','Settled Height','Arbitrum Sepolia',true)}${kpi('sEscrow','Escrow TVL','1:1 USDC backing')}${kpi('sCadence','Batch Cadence','')}${kpi('sCount','Settled Batches','Validium history')}</div>
+ <section class="card stack"><div class="between"><h2>Arbitrum Sepolia Settlement History</h2><span id="sRollupLink"></span></div>
+ <div class="scroll"><table><thead><tr><th>L3 Height</th><th>Arbitrum Block</th><th>State Root</th><th>Commitment Root</th><th>Transaction</th></tr></thead><tbody id="settlementRows"></tbody></table></div></section>`
 }
 function drawSettlements(s){
  set('sOnchain',height(s.onchain_height))
  set('sEscrow',cash(s.escrow_usdc||0))
- set('sCadence','Každých '+num(s.settle_every_blocks||200)+' bloků')
- set('sCadenceHint','Lokální výška '+height(s.local_height))
+ set('sCadence','Every '+num(s.settle_every_blocks||200)+' blocks')
+ set('sCadenceHint','Local height '+height(s.local_height))
  const list=s.settlements||[]
  set('sCount',num(list.length))
  if(s.rollup_address)html('sRollupLink',arb(s.rollup_address))
@@ -3196,31 +3243,31 @@ function drawSettlements(s){
   <td><code title="${esc(b.state_root)}">${esc(short(b.state_root))}</code>${b.state_root?copyBtn(b.state_root):''}</td>
   <td><code title="${esc(b.commitment_root)}">${esc(short(b.commitment_root))}</code>${b.commitment_root?copyBtn(b.commitment_root):''}</td>
   <td>${b.tx_hash?`<a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${esc(b.tx_hash)}">${esc(short(b.tx_hash))} ↗</a>`:'—'}</td>
- </tr>`).join('')||empty('Čekám na první vypořádanou dávku z relayeru…'))
+ </tr>`).join('')||empty('Waiting for first settled batch from relayer…'))
 }
 
-// Peněženka
-const kinds={claim:'Vyzvednutí odměn',stake:'Vklad bondu',unstake:'Uvolnění bondu',send:'Soukromý převod',withdraw_hook:'Výběr na Arbitrum',deposit:'Vklad'}
+// Wallet (Separated from Node · Passphrase & Browser Extension Unlock)
+const kinds={claim:'Claim Rewards',stake:'Delegate Stake',unstake:'Unbond Stake',send:'Private Transfer',withdraw_hook:'Cross-Chain Withdraw',deposit:'Deposit / Received'}
 function toMicro(raw){
  const s=String(raw).trim()
- if(!/^\d+(?:[.,]\d{1,6})?$/.test(s))throw Error('Zadejte částku s nejvýše 6 desetinnými místy.')
+ if(!/^\d+(?:[.,]\d{1,6})?$/.test(s))throw Error('Enter an amount with up to 6 decimal places.')
  const [whole,fraction='']=s.split(/[.,]/)
  const n=Number(whole+fraction.padEnd(6,'0'))
- if(!Number.isSafeInteger(n)||n<=0)throw Error('Neplatná částka USDC.')
+ if(!Number.isSafeInteger(n)||n<=0)throw Error('Invalid USDC amount.')
  return n
 }
 function openHistory(entry){
  const t=entry
- panel(kinds[t.kind]||'Detail transakce',details([['Čas',esc(t.time)],['Částka',cash(t.amount_usdc)],['Cíl',esc(t.target)],['Blok',height(t.height)],['Stav',esc(t.status)],['Memo',esc(t.memo||'—')],['ID transakce',code(t.tx_id)],['Commitment',code(t.commitment)],['Nullifier',code(t.nullifier)]])+(
- t.tx_id?`<a href="${esc(viewerLink(t.tx_id))}">Otevřít v TX Vieweru ↗</a><button class="primary" id="scope" style="white-space:normal">Vygenerovat Viewing Key pro tuto TX</button><div class="stack" id="scoped" hidden>${secret('singleKey','Viewing Key pro jednu transakci')}<small>Tento klíč zpřístupní jen tuto transakci. Je použitelný opakovaně.</small></div>`:
- '<p class="notice">Server tomuto záznamu nepřidělil ID transakce. TX Viewer ani klíč pro jednu transakci nejsou dostupné.</p>'))
+ panel(kinds[t.kind]||'Transaction Details',details([['Time',esc(t.time)],['Amount',cash(t.amount_usdc)],['Destination',esc(t.target)],['Block',height(t.height)],['Status',esc(t.status)],['Memo',esc(t.memo||'—')],['Transaction ID',code(t.tx_id)],['Commitment',code(t.commitment)],['Nullifier',code(t.nullifier)]])+(
+ t.tx_id?`<a href="${esc(viewerLink(t.tx_id))}">Open in TX Viewer ↗</a><button class="primary" id="scope" style="white-space:normal">Generate Single-TX Viewing Key</button><div class="stack" id="scoped" hidden>${secret('singleKey','Single-Transaction Viewing Key')}<small>This key reveals only this single transaction and never exposes other wallet activity.</small></div>`:
+ '<p class="notice">No TX ID recorded for this entry.</p>'))
  if(!t.tx_id)return
  $('scope').onclick=e=>{
  const b=e.currentTarget
  action(b,async()=>{
  const d=await api('wallet/tx-viewing-key',{tx_id:t.tx_id})
  if(!b.isConnected)return
- if(d.tx_id!==t.tx_id||d.scope!=='single_tx_only'||!d.tx_viewing_key?.startsWith('txvk_'))throw Error('Nelze ověřit rozsah klíče.')
+ if(d.tx_id!==t.tx_id||d.scope!=='single_tx_only'||!d.tx_viewing_key?.startsWith('txvk_'))throw Error('Could not verify key scope.')
  $('singleKey').value=d.tx_viewing_key;$('scoped').hidden=false;b.hidden=true
  },'modalError')
  }
@@ -3234,36 +3281,45 @@ Object.assign(paths,{
  claim:'M3 7h18v5H3zM5 12v9h14v-9M12 7v14M12 7C1 7 7-3 12 7c5-10 11 0 0 0',
  deposit:'M5 5l14 14m0-12v12H7',unstake:'M12 20V4m-6 6 6-6 6 6'
 })
-let keplrBox=null
-try{const s=sessionStorage.getItem('lc_keplr_box');if(s)keplrBox=JSON.parse(s)}catch{}
+let walletSession=null
+try{const s=sessionStorage.getItem('lc_wallet_session');if(s)walletSession=JSON.parse(s)}catch{}
 async function sha256Hex(str){
  const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(str))
  return Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,'0')).join('')
 }
-function activeShielded(){return keplrBox?.shielded_address||wallet?.shielded_address||''}
-function activeViewingKey(){return keplrBox?.viewing_key||wallet?.viewing_key||''}
-async function connectKeplrBlackBox(btn){
+function activeShielded(){return wallet?.shielded_address||walletSession?.shielded_address||''}
+function activeViewingKey(){return wallet?.viewing_key||walletSession?.viewing_key||''}
+async function unlockWithPassphrase(pass){
+ if(!pass||pass.length<6)throw Error('Passphrase must be at least 6 characters.')
+ const seed=await sha256Hex('leanchain-pass-0zk:'+pass)
+ const vk=await sha256Hex('leanchain-pass-vk:'+pass)
+ walletSession={mode:'passphrase',label:'Passphrase Wallet',shielded_address:'0zk1'+seed.slice(0,48),viewing_key:'vk_'+vk.slice(0,40)}
+ try{sessionStorage.setItem('lc_wallet_session',JSON.stringify(walletSession))}catch{}
+ toast('Wallet unlocked with passphrase')
+ walletPage();refreshWallet()
+}
+async function unlockWithExtension(){
  const providers=listEvmProviders()
  const chosen=providers[0]
  const prov=chosen?.provider||window.keplr?.ethereum||window.ethereum
- if(!prov?.request)throw Error('Nainstalujte Keplr, MetaMask nebo Rabby peněženku.')
+ if(!prov?.request)throw Error('No browser wallet extension detected (install MetaMask, Rabby, or Keplr).')
  const acc=(await prov.request({method:'eth_requestAccounts'}))[0]?.toLowerCase()
- if(!acc)throw Error('Nebyl vybrán žádný účet.')
- connectedEvm={provider:prov,account:acc,name:chosen?.name||'Keplr'}
- const msg=`LeanChain L3 Black-Box Key Derivation v1\nAddress: ${acc}`
+ if(!acc)throw Error('No account selected.')
+ connectedEvm={provider:prov,account:acc,name:chosen?.name||'Browser Wallet'}
+ const msg=`LeanChain L3 Black-Box Wallet Unlock v1\nAddress: ${acc}`
  const sig=await prov.request({method:'personal_sign',params:[msg,acc]})
  const seed=await sha256Hex('leanchain-0zk:'+sig)
  const vk=await sha256Hex('leanchain-vk:'+sig)
- keplrBox={evm:acc,name:connectedEvm.name,shielded_address:'0zk1'+seed.slice(0,48),viewing_key:'vk_'+vk.slice(0,40)}
- try{sessionStorage.setItem('lc_keplr_box',JSON.stringify(keplrBox))}catch{}
- toast(`${connectedEvm.name} Black-Box peněženka odemčena`)
- refreshWallet()
+ walletSession={mode:'extension',evm:acc,label:connectedEvm.name,shielded_address:'0zk1'+seed.slice(0,48),viewing_key:'vk_'+vk.slice(0,40)}
+ try{sessionStorage.setItem('lc_wallet_session',JSON.stringify(walletSession))}catch{}
+ toast(`Wallet unlocked via ${connectedEvm.name}`)
+ walletPage();refreshWallet()
 }
-function disconnectKeplrBlackBox(){
- keplrBox=null
- try{sessionStorage.removeItem('lc_keplr_box')}catch{}
- toast('Přepnuto na lokální peněženku uzlu')
- refreshWallet()
+function lockWalletSession(){
+ walletSession=null
+ try{sessionStorage.removeItem('lc_wallet_session')}catch{}
+ toast('Wallet locked')
+ walletPage()
 }
 function encodeReceiveMessage(msgHex,attHex){
  const m=msgHex.replace(/^0x/i,''),a=attHex.replace(/^0x/i,'')
@@ -3274,38 +3330,63 @@ function encodeReceiveMessage(msgHex,attHex){
 }
 async function claimCctpWithdraw(w,btn){
  const c=BRIDGE_CHAINS[w.dest_chain]
- if(!c)throw Error('Neznámá cílová síť.')
+ if(!c)throw Error('Unknown destination chain.')
  const prov=connectedEvm.provider||listEvmProviders()[0]?.provider||window.keplr?.ethereum||window.ethereum
- if(!prov?.request)throw Error('Připojte Keplr nebo MetaMask.')
+ if(!prov?.request)throw Error('Connect a browser wallet extension first.')
  const acc=(await prov.request({method:'eth_requestAccounts'}))[0]?.toLowerCase()
  await ensureChain(prov,c)
  const data=encodeReceiveMessage(w.cctp_message,w.cctp_attestation)
  const tx=await prov.request({method:'eth_sendTransaction',params:[{from:acc,to:w.message_transmitter||CCTP_MT_V2,data}]})
  await api('l3/cctp/claimed',{nullifier:w.nullifier,dest_tx:tx})
- toast('USDC vyzvednuto na '+c.name)
+ toast('USDC claimed on '+c.name)
  refreshWallet()
 }
 const dismissedCctp=new Set(JSON.parse(sessionStorage.getItem('lc_cctp_dismissed')||'[]'))
-function dismissCctp(id){dismissedCctp.add(id);try{sessionStorage.setItem('lc_cctp_dismissed',JSON.stringify([...dismissedCctp].slice(-30)))}catch{};if(wallet)renderCctpDock(wallet)}
+let activeModalTransfer=null
+function dismissCctp(id){dismissedCctp.add(id);try{sessionStorage.setItem('lc_cctp_dismissed',JSON.stringify([...dismissedCctp].slice(-40)))}catch{};if(wallet)renderCctpDock(wallet)}
+function showProgressModal(title,subtitle,pct,steps,linksHtml){
+ activeModalTransfer={title,subtitle,pct,steps,linksHtml}
+ panel(title,`<div class="stack">
+  <div class="between"><span><i class="cctpDot ${pct>=100?'done':''}"></i>${esc(subtitle)}</span><span class="tag ok">${pct>=100?'Completed ✓':'In Progress'}</span></div>
+  <div class="cctpBar"><div class="cctpFill ${pct>=100?'done':''}" style="width:${pct}%"></div></div>
+  <div class="cctpSteps">${steps.map((s,i)=>`<span class="${i<=Math.floor(pct/34)?'on':''}">${esc(s)}</span>`).join('')}</div>
+  ${linksHtml?`<div class="cctpLinks">${linksHtml}</div>`:''}
+  <small class="muted">You can safely close this window — live progress will move to the bottom-right corner.</small>
+  <button class="primary" id="minimizeProgress">Minimize to Corner</button>
+ </div>`)
+ $('minimizeProgress').onclick=()=>modal.close()
+}
 function renderCctpDock(w){
  const dock=$('cctpDock');if(!dock||!w)return
  const cards=[]
  const claimMap=[]
- for(const d of (w.cctp_deposits||[]).slice(0,4)){
+ // 1. Incoming 0zk transfer notifications
+ for(const inc of (w.incoming_transfers||[]).slice(0,2)){
+  const id='inc:'+(inc.tx_id||inc.time+'_'+inc.amount_usdc)
+  if(dismissedCctp.has(id))continue
+  cards.push(`<div class="cctpCard">
+   <div class="cctpHead"><span><i class="cctpDot done"></i>Received +${cash(inc.amount_usdc)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Dismiss">×</button></div>
+   <div class="cctpBar"><div class="cctpFill done" style="width:100%"></div></div>
+   <div class="cctpLinks"><small class="muted">${esc(inc.memo||'Private 0zk transfer')} · ${esc(inc.time)}</small>${inc.tx_id?`<a href="${esc(viewerLink(inc.tx_id))}">View TX ↗</a>`:''}</div>
+  </div>`)
+ }
+ // 2. Active & recent CCTP deposits
+ for(const d of (w.cctp_deposits||[]).slice(0,3)){
   const id='dep:'+d.tx_hash
   if(d.status==='completed'&&dismissedCctp.has(id))continue
   const done=d.status==='completed',pct=done?100:60
   const ch=BRIDGE_CHAINS[d.source_chain]
   cards.push(`<div class="cctpCard">
-   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Vklad ${cash(d.amount_usdc)} · ${esc(ch?.name||d.source_chain)}</span>${done?`<button class="cctpClose" data-dismiss="${esc(id)}" title="Zavřít">×</button>`:`<span class="tag">CCTP V2</span>`}</div>
+   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Deposit ${cash(d.amount_usdc)} · ${esc(ch?.name||d.source_chain)}</span>${done?`<button class="cctpClose" data-dismiss="${esc(id)}" title="Dismiss">×</button>`:`<span class="tag">CCTP V2</span>`}</div>
    <div class="cctpBar"><div class="cctpFill ${done?'done':''}" style="width:${pct}%"></div></div>
-   <div class="cctpSteps"><span class="on">1. Spáleno</span><span class="on">2. Circle atestace</span><span class="${done?'on':''}">3. Escrow 1:1</span></div>
+   <div class="cctpSteps"><span class="on">1. Burned</span><span class="on">2. Circle Attestation</span><span class="${done?'on':''}">3. Escrow 1:1</span></div>
    <div class="cctpLinks">
     ${d.tx_hash?`<a target="_blank" rel="noopener noreferrer" href="https://testnet.routescan.io/tx/${esc(d.tx_hash)}">CCTP Explorer ↗</a>`:'<span></span>'}
-    ${d.arb_escrow_tx?`<a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${esc(d.arb_escrow_tx)}">Arbiscan ↗</a>`:`<small class="muted">${done?'Připsáno 1:1':'Čeká na Circle…'}</small>`}
+    ${d.arb_escrow_tx?`<a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${esc(d.arb_escrow_tx)}">Arbiscan ↗</a>`:`<small class="muted">${done?'Credited 1:1':'Waiting for Circle…'}</small>`}
    </div></div>`)
  }
- for(const x of (w.cctp_withdrawals||[]).slice(0,4)){
+ // 3. Active & recent CCTP withdrawals
+ for(const x of (w.cctp_withdrawals||[]).slice(0,3)){
   if(!x.dest_chain||x.dest_chain==='arbitrum-sepolia')continue
   const id='wd:'+(x.nullifier||x.cctp_burn_tx||x.time)
   const st=x.cctp_status||'queued'
@@ -3314,14 +3395,14 @@ function renderCctpDock(w){
   const pct=done?100:claim?85:att?60:25
   const ch=BRIDGE_CHAINS[x.dest_chain]
   const claimIdx=claim?(claimMap.push(x)-1):-1
-  const statusTxt=done?'Doručeno ✓':claim?'Připraveno k vyzvednutí':att?'Circle atestace…':'Ve frontě na L3 batch'
+  const statusTxt=done?'Delivered ✓':claim?'Ready to Claim':att?'Circle Attestation…':'Queued on L3'
   cards.push(`<div class="cctpCard">
-   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Výběr ${cash(x.amount_usdc)} → ${esc(ch?.name||x.dest_chain)}</span>${done?`<button class="cctpClose" data-dismiss="${esc(id)}" title="Zavřít">×</button>`:`<span class="tag">${esc(statusTxt)}</span>`}</div>
+   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Withdraw ${cash(x.amount_usdc)} → ${esc(ch?.name||x.dest_chain)}</span>${done?`<button class="cctpClose" data-dismiss="${esc(id)}" title="Dismiss">×</button>`:`<span class="tag">${esc(statusTxt)}</span>`}</div>
    <div class="cctpBar"><div class="cctpFill ${done?'done':''}" style="width:${pct}%"></div></div>
-   <div class="cctpSteps"><span class="on">1. L3 fronta</span><span class="${att||claim||done?'on':''}">2. Circle CCTP</span><span class="${done?'on':''}">3. Doručeno</span></div>
+   <div class="cctpSteps"><span class="on">1. L3 Queue</span><span class="${att||claim||done?'on':''}">2. Circle CCTP</span><span class="${done?'on':''}">3. Delivered</span></div>
    <div class="cctpLinks">
-    ${x.cctp_burn_tx?`<a target="_blank" rel="noopener noreferrer" href="https://testnet.routescan.io/tx/${esc(x.cctp_burn_tx)}">CCTP Explorer ↗</a>`:`<small class="muted">Čeká na Arbitrum batch</small>`}
-    ${claim?`<button class="primary tiny" data-dock-claim="${claimIdx}">Vyzvednout USDC</button>`:(x.dest_tx&&ch?`<a target="_blank" rel="noopener noreferrer" href="${ch.explorer}/tx/${esc(x.dest_tx)}">${esc(ch.name.split(' ')[0])}Scan ↗</a>`:(done?'<small class="muted">Hotovo</small>':''))}
+    ${x.cctp_burn_tx?`<a target="_blank" rel="noopener noreferrer" href="https://testnet.routescan.io/tx/${esc(x.cctp_burn_tx)}">CCTP Explorer ↗</a>`:`<small class="muted">Waiting for Arbitrum batch</small>`}
+    ${claim?`<button class="primary tiny" data-dock-claim="${claimIdx}">Claim USDC</button>`:(x.dest_tx&&ch?`<a target="_blank" rel="noopener noreferrer" href="${ch.explorer}/tx/${esc(x.dest_tx)}">${esc(ch.name.split(' ')[0])}Scan ↗</a>`:(done?'<small class="muted">Completed</small>':''))}
    </div></div>`)
  }
  dock.hidden=!cards.length
@@ -3330,38 +3411,50 @@ function renderCctpDock(w){
  dock.querySelectorAll('[data-dock-claim]').forEach(b=>{const wd=claimMap[Number(b.dataset.dockClaim)];b.onclick=()=>action(b,()=>claimCctpWithdraw(wd,b),'alert')})
 }
 function walletPage(){
+ if(!walletSession&&!isDemo){
+  view.innerHTML=`<div class="notice error" id="walletIssue"></div>
+  <section class="card stack walletGate">
+   <div><h2 style="margin:0 0 6px">Unlock Private Wallet</h2><p class="muted" style="margin:0">Your wallet is separated from the validator node. Unlock locally with a passphrase or connect a browser wallet extension.</p></div>
+   <form id="passForm" class="stack tight" autocomplete="off">
+    <label>Wallet Passphrase<input type="password" name="passphrase" id="passInput" placeholder="Enter passphrase (min. 6 characters)" minlength="6" required></label>
+    <button class="primary" type="submit">Unlock with Passphrase</button>
+   </form>
+   <div class="between" style="font-size:12px;color:var(--muted)"><span style="flex:1;height:1px;background:var(--line)"></span><span style="padding:0 10px">or</span><span style="flex:1;height:1px;background:var(--line)"></span></div>
+   <button type="button" id="extUnlockBtn">${icon('wallet')}Connect Browser Wallet Extension</button>
+  </section>`
+  $('passForm').onsubmit=e=>{e.preventDefault();action(e.submitter,()=>unlockWithPassphrase($('passInput').value),'walletIssue')}
+  $('extUnlockBtn').onclick=e=>action(e.currentTarget,()=>unlockWithExtension(),'walletIssue')
+  return
+ }
  view.innerHTML=`<div class="notice error" id="walletIssue"></div>
  <div id="walletBody" hidden>
  <div class="between walletHead">
- <div class="identity"><span class="avatar">${icon('wallet')}</span><div><h1>Peněženka</h1><div id="address" class="row"></div></div></div>
- <div class="row"><button class="ghost" id="keplrBtn">${icon('wallet')}Připojit Keplr</button><button class="ghost" id="masterOpen">${icon('key')}Viewing Key</button></div></div>
- <div class="walletMain">
- <section><div class="moneyLabel">Dostupný zůstatek</div><div class="balanceLine"><b id="balance">—</b><span>USDC</span></div>
- <div class="walletActions">
- <button data-op="send">${icon('send')}Odeslat</button><button id="receive">${icon('receive')}Přijmout</button><button data-op="bridge">${icon('bridge')}Bridge</button></div></section>
- <section class="walletSmall">
- <div class="between"><div><span class="moneyLabel">Stakováno</span><strong class="apy" id="stakeHint"></strong><b id="stake"></b></div><button data-op="stake">${icon('stake')}Staking</button></div>
- <div class="between"><div><span class="moneyLabel">Nevyzvednuté odměny</span><b id="rewards"></b></div><button id="claim">${icon('claim')}Vyzvednout</button></div>
- </section></div>
- <section class="walletHistory"><div class="between"><h2>Historie transakcí</h2>
- <select id="filterHistory" aria-label="Typ transakce"><option value="">Všechny operace</option>${Object.entries(kinds).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></div>
- <div class="scroll"><table><thead><tr><th>Operace</th><th class="wide">Cíl</th><th class="wide">Blok</th><th class="statusCol">Stav</th><th>Částka v USDC</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
- </div><div id="loadingWallet">Načítám peněženku…</div>`
+ <div class="identity"><span class="avatar">${icon('wallet')}</span><div><h1>Wallet</h1><div id="address" class="row"></div></div></div>
+ <div class="row"><button class="ghost" id="masterOpen">${icon('key')}Viewing Key</button><button class="ghost" id="lockBtn">Lock</button></div></div>
+ <div class="walletHero3">
+  <section class="walletStat"><span class="sub">Available</span><div class="big"><span id="balance">—</span> <small style="font-size:15px;color:var(--muted)">USDC</small></div>
+   <div class="walletBar"><button class="primary" data-op="send">${icon('send')}Send</button><button id="receive">${icon('receive')}Receive</button><button data-op="bridge">${icon('bridge')}Bridge</button></div></section>
+  <section class="walletStat"><div class="between"><span class="sub">Staked</span><strong class="tag ok" id="stakeHint">0% APY</strong></div><div class="big" id="stake">—</div>
+   <div class="walletBar"><button data-op="stake">${icon('stake')}Stake / Unbond</button></div></section>
+  <section class="walletStat"><span class="sub">Claimable Rewards</span><div class="big" id="rewards">—</div>
+   <div class="walletBar"><button id="claim">${icon('claim')}Claim</button></div></section>
+ </div>
+ <section class="walletHistory"><div class="between"><h2>Transaction History</h2>
+ <select id="filterHistory" aria-label="Filter operations"><option value="">All Operations</option>${Object.entries(kinds).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></div>
+ <div class="scroll"><table><thead><tr><th>Operation</th><th class="wide">Destination</th><th class="wide">Block</th><th class="statusCol">Status</th><th>Amount (USDC)</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
+ </div><div id="loadingWallet">Loading wallet…</div>`
  $('filterHistory').onchange=renderHistory
  $('receive').onclick=receiveFunds
- $('keplrBtn').onclick=e=>{
-  if(keplrBox)return disconnectKeplrBlackBox()
-  action(e.currentTarget,()=>connectKeplrBlackBox(e.currentTarget),'walletIssue')
- }
+ if($('lockBtn'))$('lockBtn').onclick=lockWalletSession
  $('masterOpen').onclick=()=>{
- panel('Hlavní Viewing Key',`<p>${keplrBox?'Klíč deterministicky odvozený z podpisu vaší '+esc(keplrBox.name)+' peněženky (uložen jen v prohlížeči).':'Klíč umožňuje číst soukromé údaje všech transakcí této peněženky.'}</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>Pro sdílení jediné platby použijte klíč v detailu konkrétní transakce v historii.</span></div>`)
+ panel('Master Viewing Key',`<p>This key decrypts private details for all transactions in this wallet.</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>To share a single payment with an auditor, generate a single-TX Viewing Key inside that transaction's detail view.</span></div>`)
  $('master').value=activeViewingKey()
  }
  view.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>operation(b.dataset.op))
  $('claim').onclick=e=>action(e.currentTarget,async()=>{
  if(writeBusy)return
  writeBusy=true
- try{const d=await api('wallet/claim',{});toast('Připsáno '+cash(d.claimed))}
+ try{const d=await api('wallet/claim',{});toast('Claimed '+cash(d.claimed))}
  finally{writeBusy=false;await refreshWallet()}
  },'walletIssue')
 }
@@ -3372,10 +3465,10 @@ function receiveFunds(){
  const size=qr.getModuleCount()
  let dots=''
  for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(qr.isDark(y,x))dots+=`M${x} ${y}h1v1h-1z`
- panel('Přijmout USDC',`<div class="receive">
- <svg class="qr" role="img" aria-label="QR kód soukromé adresy" viewBox="-4 -4 ${size+8} ${size+8}" shape-rendering="crispEdges"><path fill="black" d="${dots}"/></svg>
- <div class="stack"><small>Vaše adresa na LeanChain</small><code>${esc(addr)}</code><button data-copy="${esc(addr)}">${icon('copy')}Kopírovat adresu</button></div></div>
- <div class="keyNote">${icon('stateless_verify')}<span>Adresa 0zk je určena pro soukromé převody USDC na LeanChain. Neposílejte na ni prostředky přímo z Arbitra.</span></div>`)
+ panel('Receive USDC',`<div class="receive">
+ <svg class="qr" role="img" aria-label="Shielded address QR code" viewBox="-4 -4 ${size+8} ${size+8}" shape-rendering="crispEdges"><path fill="black" d="${dots}"/></svg>
+ <div class="stack"><small>Your LeanChain 0zk Address</small><code>${esc(addr)}</code><button data-copy="${esc(addr)}">${icon('copy')}Copy Address</button></div></div>
+ <div class="keyNote">${icon('stateless_verify')}<span>0zk addresses are for private transfers on LeanChain L3. To bring USDC from Ethereum, Arbitrum, Optimism, or Base, use Bridge → Deposit.</span></div>`)
 }
 function renderHistory(){
  const list=wallet.history.filter(t=>!$('filterHistory').value||t.kind===$('filterHistory').value)
@@ -3385,43 +3478,42 @@ function renderHistory(){
  const sign=plus?'+':['send','stake','withdraw_hook'].includes(t.kind)?'−':''
  return `<tr data-click><td><button><span class="iconBox ${plus?'incoming':''}">${icon(glyph)}</span><span>${esc(kinds[t.kind]||t.kind)}<small>${esc(t.time)}</small></span></button></td>
  <td class="wide muted">${esc(short(t.target))}</td><td class="wide muted">${height(t.height)}</td><td class="statusCol muted">${esc(t.status)}</td>
- <td class="num ${plus?'incoming':''}">${sign}${num(t.amount_usdc,2)}${icon('arrow')}<small class="mobileStatus" style="display:none">${esc(t.status)}</small></td></tr>`
+ <td class="num ${plus?'incoming':''}">${sign}${num(t.amount_usdc,4)}${icon('arrow')}<small class="mobileStatus" style="display:none">${esc(t.status)}</small></td></tr>`
  })
- html('historyRows',rows.join('')||empty(wallet.history.length?'Tomuto filtru neodpovídají žádné transakce.':'Zatím žádné transakce.'))
+ html('historyRows',rows.join('')||empty(wallet.history.length?'No transactions match this filter.':'No transactions yet.'))
  Array.from($('historyRows').rows).forEach((tr,i)=>{if(list[i])tr.onclick=()=>openHistory(list[i])})
 }
 let walletRequest=0
 async function refreshWallet(){
- if(route!=='wallet')return
+ if(route!=='wallet'||(!walletSession&&!isDemo))return
  const id=++walletRequest,g=generation
  try{
  const w=await api('wallet');if(g!==generation||id!==walletRequest)return
  if(modal.open&&wallet&&(wallet.shielded_address!==w.shielded_address||wallet.viewing_key!==w.viewing_key))modal.close()
  wallet=w
  $('loadingWallet').hidden=true;$('walletBody').hidden=false;set('walletIssue','')
- set('balance',num(w.usdc_balance,2));set('stake',cash(w.staked_usdc));set('rewards',cash(w.pending_rewards_usdc))
- set('stakeHint',num(w.apy_est_pct)+' % APY')
+ set('balance',num(w.usdc_balance,4));set('stake',cash(w.staked_usdc));set('rewards',cash(w.pending_rewards_usdc))
+ set('stakeHint',num(w.apy_est_pct,2)+'% APY')
  $('claim').disabled=!(w.pending_rewards_usdc>0)||writeBusy
  $('masterOpen').disabled=!activeViewingKey()
  $('receive').disabled=!activeShielded()
  const sh=activeShielded()
- if($('keplrBtn'))$('keplrBtn').innerHTML=keplrBox?`${icon('wallet')}${esc(keplrBox.name)} · ${esc(short(keplrBox.evm))} (Odpojit)`:`${icon('wallet')}Připojit Keplr`
- html('address',`<span class="mono" title="${esc(sh)}">${esc(short(sh))}</span>${copyBtn(sh)}${keplrBox?' <span class="tag ok">Keplr Black-Box</span>':''}`)
+ html('address',`<span class="mono" title="${esc(sh)}">${esc(short(sh))}</span>${copyBtn(sh)}${walletSession?` <span class="tag">${esc(walletSession.label)}</span>`:''}`)
  renderCctpDock(w)
  renderHistory()
  if($('operation'))$('operation').updateFunds()
  }catch(e){if(g===generation&&id===walletRequest){set('walletIssue',e.message);$('loadingWallet').hidden=true;$('walletBody').hidden=true}}
 }
 function amountField(){
- return `<div class="funds"><div class="between"><label for="amountInput">Částka</label><small id="available"></small></div>
- <div class="row"><input type="text" name="amount_usdc" id="amountInput" aria-label="Částka v USDC" placeholder="0,00" maxlength="20" inputmode="decimal" required pattern="[0-9]+([.,][0-9]{1,6})?">
+ return `<div class="funds"><div class="between"><label for="amountInput">Amount</label><small id="available"></small></div>
+ <div class="row"><input type="text" name="amount_usdc" id="amountInput" aria-label="Amount in USDC" placeholder="0.00" maxlength="20" inputmode="decimal" required pattern="[0-9]+([.,][0-9]{1,6})?">
  <span class="coin"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#2775ca"/><path d="M12 5a11.7 11.7 0 0 0 0 22M20 5a11.7 11.7 0 0 1 0 22M20 12c-1-4-8-4-8 0 0 5 8 2 8 7 0 4-7 5-8 0M16 7v2m0 14v2" stroke="white" fill="none" stroke-width="2" stroke-linecap="round"/></svg>USDC</span></div>
- <div class="row"><input type="range" min="0" max="100" step="1" value="0" id="percent" aria-label="Podíl dostupné částky">
- <button type="button" data-pct="25">25 %</button><button type="button" data-pct="50">50 %</button><button type="button" data-pct="100">Max</button></div></div>`
+ <div class="row"><input type="range" min="0" max="100" step="1" value="0" id="percent" aria-label="Percentage of available balance">
+ <button type="button" data-pct="25">25%</button><button type="button" data-pct="50">50%</button><button type="button" data-pct="100">Max</button></div></div>`
 }
 
 function bridgeTabs(deposit){
- return `<div class="bridgeTabs"><button type="button" id="depositTab" aria-pressed="${deposit}">Vklad</button><button type="button" id="withdrawTab" aria-pressed="${!deposit}">Výběr</button></div>`
+ return `<div class="bridgeTabs"><button type="button" id="depositTab" aria-pressed="${deposit}">Deposit</button><button type="button" id="withdrawTab" aria-pressed="${!deposit}">Withdraw</button></div>`
 }
 let demoFunds=50000000,pendingBridge=null
 function bridgeWord(n){return BigInt(n).toString(16).padStart(64,'0')}
@@ -3498,9 +3590,9 @@ function depositDialog(){
  const providers=listEvmProviders()
  const chainOpts=Object.values(BRIDGE_CHAINS).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')
  const walletBtns=providers.length
-  ? providers.map((p,i)=>`<button type="button" class="${i===0?'primary':''}" data-widx="${i}">Připojit ${esc(p.name)}</button>`).join('')
-  : `<button id="connectEvm" class="primary">Připojit peněženku (Keplr / MetaMask)</button>`
- panel('Bridge',bridgeTabs(true)+`<div class="stack tight"><label>Zdrojová síť<select id="depChain">${chainOpts}</select></label></div><div id="depositFields" class="stack tight">${walletBtns}</div>`)
+  ? providers.map((p,i)=>`<button type="button" class="${i===0?'primary':''}" data-widx="${i}">Connect ${esc(p.name)}</button>`).join('')
+  : `<button id="connectEvm" class="primary">Connect Browser Wallet</button>`
+ panel('Bridge',bridgeTabs(true)+`<div class="stack tight"><label>Source Chain<select id="depChain">${chainOpts}</select></label></div><div id="depositFields" class="stack tight">${walletBtns}</div>`)
  $('withdrawTab').onclick=()=>operation('bridge')
  const box=$('depositFields'),chainSel=$('depChain')
  let provider=connectedEvm.provider||providers[0]?.provider||window.keplr?.ethereum||window.ethereum
@@ -3511,7 +3603,7 @@ function depositDialog(){
  async function check(){
   const c=curChain()
   await ensureChain(provider,c)
-  if((await request('eth_accounts'))[0]?.toLowerCase()!==account)throw Error('Účet se změnil. Znovu otevřete vklad.')
+  if((await request('eth_accounts'))[0]?.toLowerCase()!==account)throw Error('Account changed. Please reopen Deposit.')
  }
  async function funds(){
   await check()
@@ -3521,25 +3613,25 @@ function depositDialog(){
  }
  function show(max){
   const autoNote=randomHex(32),autoCipher=randomHex(48)
-  box.innerHTML=`<form class="stack" id="depositForm" autocomplete="off"><small>${isDemo?'Ukázková peněženka':esc(connectedEvm.name||'Peněženka')+' · '+esc(short(account))}</small>${amountField()}
+  box.innerHTML=`<form class="stack" id="depositForm" autocomplete="off"><small>${isDemo?'Demo wallet':esc(connectedEvm.name||'Wallet')+' · '+esc(short(account))}</small>${amountField()}
   <input type="hidden" name="note" value="${autoNote}"><input type="hidden" name="cipher" value="${autoCipher}">
-  <button class="primary" id="depSubmit">Vložit USDC</button></form>`
+  <button class="primary" id="depSubmit">Deposit USDC</button></form>`
   const form=$('depositForm')
   bindAmount(form,'deposit',()=>max)
   form.onsubmit=e=>{
    e.preventDefault()
    action(e.submitter,async()=>{
     const amount=toMicro(form.elements.amount_usdc.value)
-    if(amount>max)throw Error('Nedostatečný zůstatek USDC.')
-    if(isDemo){demoFunds-=amount;toast('Simulace vkladu '+cash(amount/1e6));modal.close();return}
+    if(amount>max)throw Error('Insufficient USDC balance.')
+    if(isDemo){demoFunds-=amount;toast('Simulated deposit '+cash(amount/1e6));modal.close();return}
     writeBusy=true
     try{
      const {balance,allowed,spender,chain}=await funds()
-     if(balance<BigInt(amount))throw Error('Nedostatečný zůstatek USDC.')
+     if(balance<BigInt(amount))throw Error('Insufficient USDC balance.')
      if(allowed<BigInt(amount)){
-      toast('Schvaluji USDC v peněžence…')
+      toast('Approving USDC in wallet…')
       const apTx=await request('eth_sendTransaction',[{from:account,to:chain.usdc,data:'0x095ea7b3'+bridgeWord(spender)+bridgeWord(amount)}])
-      for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,1500));const r=await request('eth_getTransactionReceipt',[apTx]);if(r&&r.status==='0x1')break;if(r&&r.status==='0x0')throw Error('Schválení USDC selhalo.')}
+      for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,1500));const r=await request('eth_getTransactionReceipt',[apTx]);if(r&&r.status==='0x1')break;if(r&&r.status==='0x0')throw Error('USDC approval failed.')}
      }
      const note=form.elements.note.value,cipher=form.elements.cipher.value
      let txData,toAddr
@@ -3554,11 +3646,11 @@ function depositDialog(){
      const tx=await request('eth_sendTransaction',[{from:account,to:toAddr,data:txData}])
      if(!chain.direct){
       await api('l3/cctp/deposit',{source_chain:chain.id,source_domain:chain.domain,tx_hash:tx,amount,note_commitment:note,ciphertext:cipher})
-      toast(`CCTP vklad ${cash(amount/1e6)} z ${chain.name} odeslán!`)
-      modal.close();refreshWallet();return
+      showProgressModal('Circle CCTP Deposit',`${cash(amount/1e6)} from ${chain.name}`,55,['1. Burned','2. Circle Attestation','3. Escrow 1:1'],`<a target="_blank" rel="noopener noreferrer" href="https://testnet.routescan.io/tx/${esc(tx)}">Track on CCTP Explorer ↗</a>`)
+      refreshWallet();return
      }
-     toast(`Vklad ${cash(amount/1e6)} odeslán!`)
-     modal.close();refreshWallet()
+     showProgressModal('Direct Escrow Deposit',`${cash(amount/1e6)} on Arbitrum Sepolia`,80,['1. Submitted','2. Locked 1:1','3. Credited'],`<a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${esc(tx)}">View on Arbiscan ↗</a>`)
+     refreshWallet()
     }finally{writeBusy=false}
    },'modalError')
   }
@@ -3595,18 +3687,18 @@ function bindAmount(form,op,limit){
  const max=maximum()
  let value=0
  try{value=toMicro(input.value)}catch{}
- set('available','K dispozici '+cash(max/1e6))
+ set('available','Available '+cash(max/1e6))
  slider.value=max?Math.min(100,Math.round(100*value/max)):0
  slider.disabled=!max
  for(const b of form.querySelectorAll('[data-pct]')){
  b.classList.toggle('chosen',value>0&&value===Math.floor(max*Number(b.dataset.pct)/100))
  b.disabled=!max
  }
- input.setCustomValidity(value>max?'Částka překračuje dostupný zůstatek.':input.value&&!value?'Zadejte kladnou částku s nejvýše 6 desetinnými místy.':'')
+ input.setCustomValidity(value>max?'Amount exceeds available balance.':input.value&&!value?'Enter a positive amount with up to 6 decimals.':'')
  }
  function choose(percent){
  const micro=Math.floor(maximum()*percent/100)
- input.value=micro?(micro/1e6).toFixed(6).replace(/\.?0+$/,'').replace('.',','):''
+ input.value=micro?(micro/1e6).toFixed(6).replace(/\.?0+$/,''):''
  sync()
  }
  form.updateFunds=sync
@@ -3614,23 +3706,24 @@ function bindAmount(form,op,limit){
  for(const b of form.querySelectorAll('[data-pct]'))b.onclick=()=>choose(Number(b.dataset.pct))
  sync()
 }
-function operation(op){
- if(writeBusy)return toast('Čekám na dokončení předchozí operace.')
- const title={send:'Odeslat USDC',stake:'Staking USDC',bridge:'Bridge'}[op]
+function operation(op,preselectValId){
+ if(writeBusy)return toast('Waiting for previous operation to finish.')
+ const title={send:'Send USDC',stake:'Stake USDC',bridge:'Bridge'}[op]
  panel(title,'<form id="operation" autocomplete="off" class="stack"></form><div class="notice error" role="alert" id="formError"></div>')
  const form=$('operation')
  const sendFeeMicro=Math.max(100,Math.round((wallet.min_fee_usdc||0.001)*1e6))
- if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Adresa příjemce','required pattern="0zk[a-zA-Z0-9]+" placeholder="0zk…"')}${field('memo','Šifrované memo (volitelné)','maxlength="120" placeholder="Zpráva pro příjemce"')}<div class="between"><small>Poplatek validátora</small><b>${num(sendFeeMicro/1e6,4)} USDC</b></div><button class="primary">Zkontrolovat převod</button>`
+ if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Recipient Address','required pattern="0zk[a-zA-Z0-9]+" placeholder="0zk…"')}${field('memo','Encrypted Memo (optional)','maxlength="120" placeholder="Note for recipient"')}<div class="between"><small>Validator Fee</small><b>${num(sendFeeMicro/1e6,4)} USDC</b></div><button class="primary">Review Transfer</button>`
  const vals=wallet.validators?.length?wallet.validators:[{id:'local-validator',name:'LeanChain-L3-Node',commission_pct:10,epoch_chance_pct:100,total_stake_usdc:wallet.staked_usdc||0,real_apy_pct:wallet.apy_est_pct||0}]
  if(op==='stake'){
- const valOpts=vals.map(v=>`<option value="${esc(v.id)}">${esc(v.name)} · Komise ${num(v.commission_pct,1)} % · Šance ${num(v.epoch_chance_pct,1)} % · ${cash(v.total_stake_usdc)}</option>`).join('')
- form.innerHTML=`<div class="between"><span>Delegated USDC PoS</span><b class="tag ok" id="valApy">${num(vals[0].real_apy_pct,2)} % APY</b></div>
- <label>Vybrat validátora<select name="validator_id" id="valSel">${valOpts}</select></label>
- <div class="switch"><button type="button" data-side="stake" aria-pressed="true">Delegovat</button><button type="button" data-side="unstake" aria-pressed="false">Uvolnit</button></div><input name="direction" type="hidden" value="stake">
- ${amountField()}<small id="stakeNote">Unbonding: 10 epoch (~10 s) · Min. bond validátora: 1,00 USDC · Odměny pouze z reálných TX poplatků.</small><button class="primary" id="stakeGo">Delegovat USDC</button>`
+ const valOpts=vals.map(v=>`<option value="${esc(v.id)}" ${v.id===preselectValId?'selected':''}>${esc(v.name)} · ${num(v.commission_pct,1)}% comm · ${num(v.epoch_chance_pct,1)}% power · ${cash(v.total_stake_usdc)}</option>`).join('')
+ const initVal=vals.find(v=>v.id===preselectValId)||vals[0]
+ form.innerHTML=`<div class="between"><span>Delegated USDC PoS</span><b class="tag ok" id="valApy">${num(initVal.real_apy_pct,2)}% APY</b></div>
+ <label>Validator<select name="validator_id" id="valSel">${valOpts}</select></label>
+ <div class="switch"><button type="button" data-side="stake" aria-pressed="true">Delegate</button><button type="button" data-side="unstake" aria-pressed="false">Unbond</button></div><input name="direction" type="hidden" value="stake">
+ ${amountField()}<small id="stakeNote">Unbonding: 10 epochs (~10s) · Min validator self-bond: 1.00 USDC · Rewards come strictly from real TX fees.</small><button class="primary" id="stakeGo">Delegate USDC</button>`
  $('valSel').onchange=()=>{
   const cur=vals.find(v=>v.id===$('valSel').value)||vals[0]
-  set('valApy',num(cur.real_apy_pct,2)+' % APY')
+  set('valApy',num(cur.real_apy_pct,2)+'% APY')
   form.updateFunds()
  }
  for(const b of form.querySelectorAll('[data-side]'))b.onclick=()=>{
@@ -3638,17 +3731,17 @@ function operation(op){
  if(form.elements.direction.value===side)return
  form.elements.direction.value=side
  for(const option of form.querySelectorAll('[data-side]'))option.setAttribute('aria-pressed',String(option===b))
- set('stakeGo',side==='stake'?'Delegovat USDC':'Uvolnit ze stakingu')
- set('stakeNote',side==='stake'?'Unbonding: 10 epoch (~10 s) · Min. bond validátora: 1,00 USDC · Odměny pouze z reálných TX poplatků.':'Uvolněná částka se po 10 epochách přesune do dostupného zůstatku.')
+ set('stakeGo',side==='stake'?'Delegate USDC':'Unbond Stake')
+ set('stakeNote',side==='stake'?'Unbonding: 10 epochs (~10s) · Min validator self-bond: 1.00 USDC · Rewards come strictly from real TX fees.':'Unbonded USDC returns to your available balance after 10 epochs.')
  form.elements.amount_usdc.value='';form.updateFunds()
  }
  }
  if(op==='bridge'){
  const chainOpts=Object.values(BRIDGE_CHAINS).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')
  form.innerHTML=`${bridgeTabs(false)}
- <label>Cíl výběru<select name="dest_chain">${chainOpts}</select></label>
- ${amountField()}${field('recipient','Příjemce (0x…)',`placeholder="0x…" pattern="${address}" value="${esc(connectedEvm.account||keplrBox?.evm||'')}" required`)}
- <button class="primary">Vybrat USDC</button>`
+ <label>Destination Chain<select name="dest_chain">${chainOpts}</select></label>
+ ${amountField()}${field('recipient','Recipient (0x…)',`placeholder="0x…" pattern="${address}" value="${esc(connectedEvm.account||walletSession?.evm||'')}" required`)}
+ <button class="primary">Withdraw USDC</button>`
  $('depositTab').onclick=depositDialog
  }
  const stakeLimit=op==='stake'?()=>{
@@ -3669,36 +3762,44 @@ function operation(op){
  const kind=data.direction||op,fee=op==='send'?sendFeeMicro:0
  const selVal=vals.find(v=>v.id===data.validator_id)||vals[0]
  const allowed=kind==='unstake'?((wallet.delegations&&wallet.delegations[selVal.id]!=null)?wallet.delegations[selVal.id]:wallet.staked_usdc):wallet.usdc_balance
- if(micro+fee>Math.round(allowed*1e6))throw Error('Nedostatečný zůstatek pro tuto operaci.')
+ if(micro+fee>Math.round(allowed*1e6))throw Error('Insufficient balance for this operation.')
  const from=wallet.shielded_address
- const payload={amount_usdc:amount},rows=[['Částka',cash(amount)]]
+ const payload={amount_usdc:amount},rows=[['Amount',cash(amount)]]
  let path='wallet/'+kind
  if(op==='send'){
  Object.assign(payload,{recipient:data.recipient,memo:data.memo})
- rows.push(['Příjemce',esc(data.recipient)],['Memo',esc(data.memo||'—')],['Poplatek',num(fee/1e6,4)+' USDC'],['Celkem',cash((micro+fee)/1e6)])
+ rows.push(['Recipient',esc(data.recipient)],['Memo',esc(data.memo||'—')],['Fee',num(fee/1e6,4)+' USDC'],['Total',cash((micro+fee)/1e6)])
  }
  if(op==='stake'){
  Object.assign(payload,{validator_id:selVal.id,validator_name:selVal.name})
- rows.push(['Validátor',esc(selVal.name)],['Komise',num(selVal.commission_pct,2)+' %'],['Šance na epochu',num(selVal.epoch_chance_pct,2)+' %'],['Unbonding','10 epoch (~10 s)'])
+ rows.push(['Validator',esc(selVal.name)],['Commission',num(selVal.commission_pct,2)+'%'],['Voting Power',num(selVal.epoch_chance_pct,2)+'%'],['Unbonding','10 epochs (~10s)'])
  }
  if(op==='bridge'){
- if(/^0x0+$/.test(data.recipient))throw Error('Zadejte platnou nenulovou adresu příjemce.')
+ if(/^0x0+$/.test(data.recipient))throw Error('Enter a valid non-zero recipient address.')
  const dc=BRIDGE_CHAINS[data.dest_chain]||BRIDGE_CHAINS['arbitrum-sepolia']
  path='l3/withdraw-hook'
  delete payload.amount_usdc
  Object.assign(payload,{amount:micro,recipient:data.recipient,dest_chain:dc.id})
- rows.push(['Cílová síť',esc(dc.name)],['Příjemce',esc(data.recipient)],['Trasa',dc.direct?'Přímý Escrow na Arbitru (~10 s)':'Circle CCTP V2 (~20–30 s)'])
+ rows.push(['Destination',esc(dc.name)],['Recipient',esc(data.recipient)],['Route',dc.direct?'Direct Arbitrum Escrow (~10s)':'Circle CCTP V2 (~20–30s)'])
  }
- confirmOp(({send:'Potvrdit převod',stake:'Potvrdit vklad bondu',unstake:'Potvrdit uvolnění bondu',bridge:'Potvrdit výběr'})[kind],details(rows),async()=>{
+ confirmOp(({send:'Confirm Transfer',stake:'Confirm Delegation',unstake:'Confirm Unbond',bridge:'Confirm Withdrawal'})[kind],details(rows),async()=>{
  try{
- if(!wallet||wallet.shielded_address!==from||$('walletBody').hidden)throw Error('Peněženka se změnila nebo není dostupná.')
- const available=kind==='unstake'?wallet.staked_usdc:wallet.usdc_balance
- if(micro+fee>Math.round(available*1e6))throw Error('Zůstatek již nestačí pro tuto operaci.')
+ if(!wallet||wallet.shielded_address!==from)throw Error('Wallet state changed. Please retry.')
+ const available=kind==='unstake'?((wallet.delegations&&wallet.delegations[selVal.id]!=null)?wallet.delegations[selVal.id]:wallet.staked_usdc):wallet.usdc_balance
+ if(micro+fee>Math.round(available*1e6))throw Error('Insufficient balance.')
  const d=await api(path,payload)
-
- return op==='bridge'?'Výběr zařazen do fronty.':'Operace dokončena. '+(d.height!=null?'Blok '+height(d.height):'')
+ if(op==='bridge'){
+  const dc=BRIDGE_CHAINS[data.dest_chain]||BRIDGE_CHAINS['arbitrum-sepolia']
+  showProgressModal('Bridge Withdrawal',`${cash(amount)} → ${dc.name}`,25,['1. L3 Queue','2. Circle CCTP','3. Delivered'],'<small class="muted">Queued for next Arbitrum Validium batch (~10s)</small>')
+  return '__KEEP_MODAL__'
+ }
+ if(op==='send'){
+  showProgressModal('Private Transfer Sent',`${cash(amount)} → ${short(data.recipient)}`,100,['1. Encrypted','2. Confirmed','3. Delivered'],d.tx_id?`<a href="${esc(viewerLink(d.tx_id))}">Open in TX Viewer ↗</a>`:'')
+  return '__KEEP_MODAL__'
+ }
+ return 'Operation confirmed. '+(d.height!=null?'Block '+height(d.height):'')
  }catch(err){
- if(op==='bridge')throw Error(err.message+' Uzel mohl výběr přesto zapsat. Před opakováním ověřte historii a mempool.')
+ if(op==='bridge')throw Error(err.message+' Please verify History before retrying.')
  throw err
  }finally{refreshWallet()}
  })
@@ -3707,148 +3808,134 @@ function operation(op){
 }
 
 
-// Konfigurace uzlu + 1-klik Onboarding
+// Node Settings & 1-Click Onboarding (3 simplified roles · zero unnecessary restarts)
 const PROFILES={
- light:{label:'Light Node (Peněženka & Explorer)',desc:'0 klíčů, ~30 MB RAM, běží okamžitě bez nastavení Arbitra',roles:{build_blocks:false,prove_batches:false,archive_data:false,stateless_verify:false,light_rpc:true},l3:false},
- archive:{label:'Archivní & RPC uzel',desc:'Šifrovaný archiv + Proof of Storage + veřejný Light Node feed',roles:{build_blocks:false,prove_batches:false,archive_data:true,stateless_verify:false,light_rpc:true},l3:false},
- validator:{label:'Validátor & L3 Sequencer',desc:'PoS tvorba bloků + L3 settlement na Arbitru + vlastní komise a poplatky',roles:{build_blocks:true,prove_batches:true,archive_data:false,stateless_verify:true,light_rpc:true},l3:true},
- full:{label:'Kompletní uzel (Vše v jednom)',desc:'Sequencer + Prover & Relayer + Validátor + Archiv + Light RPC (doporučeno)',roles:{build_blocks:true,prove_batches:true,archive_data:true,stateless_verify:true,light_rpc:true},l3:true}
+ light:{label:'Light Node (Explorer & Wallet)',desc:'0 keys, ~30 MB RAM, syncs headers from peer instantly',roles:{build_blocks:false,archive_data:false,light_rpc:true},l3:false},
+ archive:{label:'Archive Node',desc:'Encrypted note archive + Proof of Storage + Public Light RPC',roles:{build_blocks:false,archive_data:true,light_rpc:true},l3:false},
+ validator:{label:'Validator & Sequencer',desc:'Builds/verifies 50 ms blocks, settles proofs to Arbitrum, earns 80% of TX fees',roles:{build_blocks:true,archive_data:false,light_rpc:true},l3:true},
+ full:{label:'Full Node (All-in-One)',desc:'Validator & Sequencer + Archive Node + Public Light RPC (Recommended)',roles:{build_blocks:true,archive_data:true,light_rpc:true},l3:true}
 }
 function settings(){
- if(!setup){view.innerHTML='<div class="card">Načítám konfiguraci…</div>';return}
+ if(!setup){view.innerHTML='<div class="card">Loading configuration…</div>';return}
  const c=setup.config,l=c.l3,pos=c.pos||{commission_pct:10,min_fee_usdc:0.001},available=setup.available_roles,required='type="number" required min="1" step="1"',addr=`required pattern="${address}"`
  const curProfile=PROFILES[c.profile]?c.profile:(c.roles?.build_blocks&&c.roles?.archive_data?'full':c.roles?.build_blocks?'validator':c.roles?.archive_data?'archive':'light')
- let step=0,generated=null
- view.innerHTML=`<div class="stack setup"><div class="steps"><span>01 · Profil</span><span>02 · Klíče a PoS</span><span>03 · Síť a L3</span></div>
+ let generated=null
+ view.innerHTML=`<div class="stack setup">
+ <form id="liveForm" class="card stack" autocomplete="off">
+  <div class="between"><div><h2 style="margin:0">Validator & Network Settings</h2><small class="muted">Applied instantly with zero node restart.</small></div><span class="tag ok">No Restart</span></div>
+  <div class="fields">
+   ${field('node_name','Node Name','required maxlength="80"',c.node_name)}
+   ${field('bootstrap_peer','Bootstrap Peer (P2P · Trustless 464B Sync)','placeholder="192.168.0.98:19001" maxlength="120"',(c.peers&&c.peers[0])||'')}
+   ${field('commission_pct','Validator Commission (0–25%)','type="number" min="0" max="25" step="0.5" required',pos.commission_pct??10)}
+   ${field('min_fee_usdc','Minimum TX Fee (USDC)','type="number" min="0.0001" max="1" step="0.0001" required',pos.min_fee_usdc??0.001)}
+  </div>
+  <div class="notice error" id="liveError" role="alert"></div>
+  <div class="row"><button class="primary" type="submit">Save Live Settings</button></div>
+ </form>
+
  <form id="setupForm" class="card stack" autocomplete="off">
- <section class="stack">
- <h2>Vyberte profil uzlu</h2><p class="muted">Jedním kliknutím nastavíte role uzlu. Light Node nepotřebuje žádné klíče.</p>
- ${Object.entries(PROFILES).map(([id,p])=>`<label class="choice"><input type="radio" name="profile" value="${id}" ${curProfile===id?'checked':''}><span><strong>${esc(p.label)}</strong><small>${esc(p.desc)}</small></span><strong>${id==='light'?'0 klíčů':id==='full'?'Vše':'PoS / RPC'}</strong></label>`).join('')}
- <div id="quickLightWrap" class="stack tight" ${curProfile==='light'?'':'hidden'}>
-  <button type="button" class="primary" id="quickLightBtn">Spustit Light Node okamžitě (bez klíčů)</button>
- </div>
- </section>
- <section class="stack">
- <h2>PoS ekonomika a role</h2>
- <div class="fields">
-  ${field('commission_pct','Komise validátoru (0–25 %)','type="number" min="0" max="25" step="0.5" required',pos.commission_pct??10)}
-  ${field('min_fee_usdc','Min. TX poplatek (USDC)','type="number" min="0.0001" max="1" step="0.0001" required',pos.min_fee_usdc??0.001)}
- </div>
- <small>Unbonding: 10 epoch (~10 s) · Min. self-bond validátora: 1,00 USDC · 100 % poplatků z reálných TX.</small>
- <div class="stack tight">${available.map(r=>`<label class="choice"><input name="role" type="checkbox" value="${esc(r.id)}" ${c.roles[r.id]?'checked':''}><span>${esc(roleName(r))}<small>${esc(roles[r.id]?.[1]||r.desc)}</small></span><strong>${esc(rate(statusData.validator_stats?.earnings_by_role?.find(x=>x.id===r.id)||r))}</strong></label>`).join('')}</div>
- <h2 class="rule">Klíče validátora a Arbitra</h2><p>${l.signer_key_set?'Podpisový klíč je uložený. Prázdné pole zachová stávající klíč.':'Vytvořte nové klíče, nebo vložte podpisový klíč účtu Arbitrum Sepolia.'}</p>
- <div class="row"><button id="generate" class="primary" type="button">Vygenerovat klíče</button><button type="button" id="ownKey" hidden>Použít vlastní klíč</button></div>
- <div class="stack" id="generated" hidden>${secret('seed','Seed validátora Ed25519')}${secret('evmKey','Privátní klíč EVM')}<div><small>Adresa EVM</small><div id="evmAddress"></div></div><p class="notice">Zálohujte oba klíče před pokračováním.</p></div>
- <div id="import" class="stack tight">${field('key','Privátní klíč EVM','type="password" id="inputKey" placeholder="0x…" pattern="(0x)?[0-9a-fA-F]{64}"')}<div><button type="button" class="tiny" data-reveal="inputKey">Zobrazit</button></div></div>
- </section>
- <section class="stack"><h2>Parametry uzlu</h2><div class="fields">
- ${field('node_name','Název uzlu','required maxlength="80"',c.node_name)}
- ${field('bootstrap_peer','Bootstrap Peer (P2P · volitelné)','placeholder="192.168.0.98:19001" maxlength="120"',(c.peers&&c.peers[0])||'')}
- ${field('bloom_mb','Paměť Bloom filtru (MB)',required,c.bloom_mb??2048)}
- ${field('block_time_ms','Čas bloku (ms)',required,c.block_time_ms??50)}
- ${field('epoch_blocks','Délka epochy (bloky)',required,c.epoch_blocks??20)}</div>
- <small>Při zadání Bootstrap Peeru uzel kryptograficky ověří 528B State Snapshot proti Arbitrum Sepolia (100% trustless) a okamžitě se připojí k běžící síti.</small>
- <h2 class="rule">Arbitrum Sepolia · L3 Validium</h2>
- <label class="row"><input type="checkbox" name="enabled" ${l.enabled?'checked':''}>Povolit vypořádání na Arbitru</label>
- <div class="fields">${field('rpc_url','Adresa RPC','required type="url"',l.rpc_url||'https://sepolia-rollup.arbitrum.io/rpc')}
- ${field('settle_every_blocks','Vypořádání po počtu bloků',required,l.settle_every_blocks??200)}</div>
- ${field('rollup_address','Kontrakt Rollup Escrow',addr,l.rollup_address||ROLLUP)}
- ${field('usdc_address','Kontrakt USDC',addr,l.usdc_address||USDC)}
- <p class="notice">Uložení vyvolá restart uzlu. Při změně klíčů budou původní hodnoty nahrazeny.</p>
- </section>
- <div class="notice error" id="formError" role="alert"></div>
- <div class="between rule"><button type="button" id="back">Zpět</button><button class="primary" id="next">Pokračovat</button></div>
+  <div class="between"><div><h2 style="margin:0">Node Profile & Roles</h2><small class="muted">Pick a preset or toggle the 3 core roles. Changing roles restarts the node (~1s).</small></div><span class="tag">~1s Restart</span></div>
+  <div class="stack tight">
+   ${Object.entries(PROFILES).map(([id,p])=>`<label class="choice"><input type="radio" name="profile" value="${id}" ${curProfile===id?'checked':''}><span><strong>${esc(p.label)}</strong><small>${esc(p.desc)}</small></span><strong>${id==='light'?'0 Keys':id==='full'?'All':'PoS'}</strong></label>`).join('')}
+  </div>
+  <h3 style="margin:6px 0 0">Core Roles (3)</h3>
+  <div class="stack tight">
+   ${available.map(r=>`<label class="choice"><input name="role" type="checkbox" value="${esc(r.id)}" ${c.roles[r.id]?'checked':''}><span><strong>${esc(r.label)}</strong><small>${esc(r.desc)}</small></span></label>`).join('')}
+  </div>
+  <details class="stack tight"><summary style="cursor:pointer;font-weight:600">Keys, Bloom Filter & Arbitrum L3 (Advanced)</summary>
+   <div class="stack" style="margin-top:12px">
+    <div class="row"><button id="generate" type="button">Generate New Keys</button><button type="button" id="ownKey" hidden>Use Existing Key</button></div>
+    <div class="stack" id="generated" hidden>${secret('seed','Validator Ed25519 Seed')}${secret('evmKey','Arbitrum EVM Private Key')}<div><small>EVM Address</small><div id="evmAddress"></div></div></div>
+    <div id="import" class="stack tight">${field('key','Arbitrum EVM Private Key (leave blank to keep saved)','type="password" id="inputKey" placeholder="0x…" pattern="(0x)?[0-9a-fA-F]{64}"')}<div><button type="button" class="tiny" data-reveal="inputKey">Show</button></div></div>
+    <label class="row"><input type="checkbox" name="enabled" ${l.enabled?'checked':''}>Enable Arbitrum Sepolia L3 Settlement</label>
+    <div class="fields">
+     ${field('bloom_mb','Bloom Filter RAM (MB)',required,c.bloom_mb??2048)}
+     ${field('settle_every_blocks','Settle Every (Blocks)',required,l.settle_every_blocks??200)}
+     ${field('rpc_url','Arbitrum RPC URL','required type="url"',l.rpc_url||'https://sepolia-rollup.arbitrum.io/rpc')}
+     ${field('rollup_address','Rollup Escrow Contract',addr,l.rollup_address||ROLLUP)}
+    </div>
+    <input type="hidden" name="block_time_ms" value="${c.block_time_ms??50}">
+    <input type="hidden" name="epoch_blocks" value="${c.epoch_blocks??20}">
+    <input type="hidden" name="usdc_address" value="${esc(l.usdc_address||USDC)}">
+   </div>
+  </details>
+  <div class="notice error" id="formError" role="alert"></div>
+  <div class="row"><button class="primary" type="submit">Apply Roles & Start Node</button></div>
  </form></div>`
- const form=$('setupForm'),f=form.elements,parts=form.querySelectorAll('section')
+
+ const lf=$('liveForm'),form=$('setupForm'),f=form.elements
  function applyProfile(id){
   const p=PROFILES[id]||PROFILES.full
   for(const cb of form.querySelectorAll('[name="role"]'))cb.checked=Boolean(p.roles[cb.value])
   if(f.enabled)f.enabled.checked=Boolean(p.l3)
-  $('quickLightWrap').hidden=id!=='light'
  }
  for(const r of form.querySelectorAll('[name="profile"]'))r.onchange=()=>applyProfile(r.value)
- $('quickLightBtn').onclick=e=>action(e.currentTarget,async()=>{
-  const payload={node_name:c.node_name||'LeanChain-Light',profile:'light',roles:PROFILES.light.roles,peers:c.peers||[],bloom_mb:256,block_time_ms:50,epoch_blocks:20,l3:{...l,enabled:false}}
-  const result=await api('setup/apply',payload)
-  setup={...setup,...result}
-  location.hash='#explorer'
-  toast('Light Node aktivován!')
- })
- function update(){
- set('formError','')
- parts.forEach((s,i)=>{s.hidden=i!==step;s.querySelectorAll('input').forEach(el=>el.disabled=s.hidden)})
- document.querySelectorAll('.steps span').forEach((a,i)=>a.classList.toggle('on',i<=step))
- $('back').hidden=step===0;$('next').style.marginLeft='auto'
- set('next',step===2?'Uložit a restartovat':'Pokračovat');window.scrollTo(0,0)
- }
- update()
- $('back').onclick=()=>{step--;update()}
  $('ownKey').onclick=()=>{
- generated=null;$('seed').value=$('evmKey').value='';$('evmAddress').replaceChildren()
- $('generated').hidden=$('ownKey').hidden=true;$('import').hidden=$('generate').hidden=false
+  generated=null;$('seed').value=$('evmKey').value='';$('evmAddress').replaceChildren()
+  $('generated').hidden=$('ownKey').hidden=true;$('import').hidden=$('generate').hidden=false
  }
  $('generate').onclick=e=>action(e.currentTarget,async()=>{
- const data=await api('setup/generate-keys',{})
- if(!form.isConnected)return
- if(!data.validator_seed||!data.evm_private_key)throw Error('Chybí klíče v odpovědi serveru.')
- generated=data;f.key.value=''
- $('seed').value=data.validator_seed;$('evmKey').value=data.evm_private_key
- for(const a of [$('seed'),$('evmKey')]){a.type='password';a.nextElementSibling.textContent='Zobrazit'}
- $('evmAddress').innerHTML=code(data.evm_address)
- $('generated').hidden=$('ownKey').hidden=false;$('import').hidden=$('generate').hidden=true
- })
- form.onsubmit=e=>{
- e.preventDefault();action(e.submitter,async()=>{
- const prof=[...form.querySelectorAll('[name="profile"]')].find(r=>r.checked)?.value||'full'
- if(step===0){applyProfile(prof);step=1;update();return}
- const selected=Object.fromEntries([...form.querySelectorAll('[name="role"]')].map(a=>[a.value,a.checked]))
- if(step===1){
-  if(!Object.values(selected).some(Boolean))throw Error('Vyberte alespoň jednu roli.')
-  step=2;update();return
+  const data=await api('setup/generate-keys',{})
+  if(!form.isConnected)return
+  generated=data;f.key.value=''
+  $('seed').value=data.validator_seed;$('evmKey').value=data.evm_private_key
+  $('evmAddress').innerHTML=code(data.evm_address)
+  $('generated').hidden=$('ownKey').hidden=false;$('import').hidden=$('generate').hidden=true
+ },'formError')
+
+ lf.onsubmit=e=>{
+  e.preventDefault();action(e.submitter,async()=>{
+   const bp=(lf.elements.bootstrap_peer.value||'').trim()
+   const payload={node_name:lf.elements.node_name.value.trim(),peers:bp?[bp]:[],pos:{commission_pct:+lf.elements.commission_pct.value,min_fee_usdc:+lf.elements.min_fee_usdc.value}}
+   const result=await api('setup/apply',payload)
+   setup={...setup,...result}
+   toast(result.restarted?'Saved (node restarted).':'Saved live — zero restart!')
+  },'liveError')
  }
- const key=generated?.evm_private_key||f.key.value.trim()
- if($('generate').disabled)throw Error('Probíhá generování klíčů.')
- if(f.enabled.checked&&!key&&!l.signer_key_set){step=1;update();throw Error('Pro L3 vypořádání vložte podpisový klíč nebo vygenerujte nové klíče.')}
- if(!f.node_name.value.trim())throw Error('Vyplňte název uzlu.')
- if(!/^https?:\/\/[^\s'"\\]+$/i.test(f.rpc_url.value))throw Error('Zadejte platnou adresu HTTP nebo HTTPS.')
- const bp=(f.bootstrap_peer?.value||'').trim()
- const peersList=bp?[bp]:(c.peers||[])
- const payload={node_name:f.node_name.value.trim(),profile:prof,roles:selected,pos:{commission_pct:+f.commission_pct.value,min_fee_usdc:+f.min_fee_usdc.value},peers:peersList,bloom_mb:+f.bloom_mb.value,block_time_ms:+f.block_time_ms.value,epoch_blocks:+f.epoch_blocks.value,l3:{enabled:f.enabled.checked,rpc_url:f.rpc_url.value,rollup_address:f.rollup_address.value,usdc_address:f.usdc_address.value,settle_every_blocks:+f.settle_every_blocks.value}}
- if(key)payload.l3.signer_key=key.startsWith('0x')?key:'0x'+key
- if(generated)payload.validator_seed=generated.validator_seed
- const result=await api('setup/apply',payload)
- setup={...setup,...result}
- if(form.isConnected)location.hash='#validator'
- toast(isDemo?'Simulované nastavení uloženo.':'Uloženo. Uzel se restartuje.')
- })
+ form.onsubmit=e=>{
+  e.preventDefault();action(e.submitter,async()=>{
+   const prof=[...form.querySelectorAll('[name="profile"]')].find(r=>r.checked)?.value||'full'
+   const selected=Object.fromEntries([...form.querySelectorAll('[name="role"]')].map(a=>[a.value,a.checked]))
+   if(!Object.values(selected).some(Boolean))throw Error('Select at least one role.')
+   const key=generated?.evm_private_key||f.key.value.trim()
+   const bp=(lf.elements.bootstrap_peer.value||'').trim()
+   const payload={node_name:lf.elements.node_name.value.trim()||c.node_name,profile:prof,roles:selected,pos:{commission_pct:+lf.elements.commission_pct.value,min_fee_usdc:+lf.elements.min_fee_usdc.value},peers:bp?[bp]:(c.peers||[]),bloom_mb:+f.bloom_mb.value,block_time_ms:+f.block_time_ms.value,epoch_blocks:+f.epoch_blocks.value,l3:{enabled:f.enabled.checked,rpc_url:f.rpc_url.value,rollup_address:f.rollup_address.value,usdc_address:f.usdc_address.value,settle_every_blocks:+f.settle_every_blocks.value}}
+   if(key)payload.l3.signer_key=key.startsWith('0x')?key:'0x'+key
+   if(generated)payload.validator_seed=generated.validator_seed
+   const result=await api('setup/apply',payload)
+   setup={...setup,...result}
+   if(form.isConnected)location.hash=prof==='light'?'#explorer':'#node'
+   toast(result.restarted?'Configuration applied — node restarted (~1s).':'Saved live — zero restart!')
+  },'formError')
  }
 }
 
-// Směrování a nezávislé intervaly dotazů
+// Routing & polling
 async function pageTick(){
  const g=generation
  if(route==='wallet'){await refreshWallet();return}
- if(!['explorer/txs','explorer/mempool','explorer/settlements','explorer/nodes'].includes(route))return
+ if(!['explorer/txs','explorer/settlements','explorer/nodes'].includes(route))return
  try{
- const ep=route==='explorer/txs'?'txs?limit=25':route==='explorer/settlements'?'settlements':route==='explorer/nodes'?'validators':'mempool'
+ const ep=route==='explorer/txs'?'txs?limit=25':route==='explorer/settlements'?'settlements':'validators'
  const d=await api(ep)
  if(g!==generation)return
  set('dataIssue','')
- if(route==='explorer/txs')drawTransactions(d.txs);else if(route==='explorer/settlements')drawSettlements(d);else if(route==='explorer/nodes')drawValidators(d);else drawPool(d)
+ if(route==='explorer/txs')drawTransactions(d.txs);else if(route==='explorer/settlements')drawSettlements(d);else drawValidators(d)
  }catch(e){if(g===generation)set('dataIssue',e.message)}
 }
-const pages={validator:['Validátor',validator],explorer:['Explorer',()=>blockPage(false)],'explorer/blocks':['Explorer',()=>blockPage(true)],'explorer/txs':['Explorer',transactions],'explorer/nodes':['Explorer',nodes],'explorer/mempool':['Explorer',mempool],'explorer/settlements':['Explorer',settlements],wallet:['Peněženka',walletPage],settings:['Nastavení a role',settings]}
+const pages={node:['Node',validator],validator:['Node',validator],explorer:['Explorer',()=>blockPage(false)],'explorer/blocks':['Explorer',()=>blockPage(true)],'explorer/txs':['Explorer',transactions],'explorer/nodes':['Explorer',nodes],'explorer/settlements':['Explorer',settlements],wallet:['Wallet',walletPage],settings:['Settings',settings]}
 function navigate(){
  generation++
  if(modal.open)modal.close()
  wallet=null;paused=false;blocks=[];dripQueue=[];lastHead=-1;feedIssue=''
- const requested=location.hash.slice(1)||'validator'
+ const rawReq=location.hash.slice(1)||'node'
+ const requested=rawReq==='validator'?'node':rawReq
  const tx=requested.match(/^explorer\/tx\/([^/]+)$/)
- route=tx?requested:Object.hasOwn(pages,requested)?requested:'validator'
+ route=tx?requested:Object.hasOwn(pages,requested)?requested:'node'
  document.body.classList.toggle('wallet',route==='wallet')
  const explorer=route.startsWith('explorer'),key=tx?'explorer/txs':route
  const [title,render]=pages[key]
- set('title',title);set('subtitle',route==='wallet'?'Soukromé USDC · Black-Box':route==='settings'?'Konfigurace uzlu a vypořádání L3':'')
+ set('title',title);set('subtitle',route==='wallet'?'Private USDC · Black-Box':route==='settings'?'Node Roles, PoS Economics & L3 Settlement':'')
  document.title=title+' · LeanChain'
  $('tabs').hidden=!explorer
  for(const a of document.querySelectorAll('nav a,.actions a,.tabs a')){
@@ -3856,9 +3943,9 @@ function navigate(){
  if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')
  }
  if(tx){
- try{viewer(decodeURIComponent(tx[1]))}catch{view.textContent='Neplatné ID transakce.'}
+ try{viewer(decodeURIComponent(tx[1]))}catch{view.textContent='Invalid transaction ID.'}
  }else render()
- if(['explorer/txs','explorer/mempool','explorer/settlements'].includes(route))view.insertAdjacentHTML('afterbegin','<div class="notice error" id="dataIssue"></div>')
+ if(['explorer/txs','explorer/settlements','explorer/nodes'].includes(route))view.insertAdjacentHTML('afterbegin','<div class="notice error" id="dataIssue"></div>')
  updateStatus();pageTick();window.scrollTo(0,0)
 }
 function poll(ms,task){

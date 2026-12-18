@@ -201,9 +201,9 @@ def credit_incoming_note(w: dict, note: dict, fallback_height: int) -> bool:
     seen.add(tx_id)
     w["received_tx_ids"] = list(seen)[-500:]
     w["usdc_balance"] = round(float(w.get("usdc_balance", 0.0)) + amt, 6)
-    memo = str(note.get("memo", "") or "Příchozí soukromý 0zk převod")[:120]
+    memo = str(note.get("memo", "") or "Incoming private 0zk transfer")[:120]
     h = int(note.get("height") or fallback_height or 0)
-    record_blackbox_tx(w, "deposit", amt, "Příchozí 0zk převod", h, "Přijato (Black-Box)", memo)
+    record_blackbox_tx(w, "deposit", amt, "Incoming 0zk transfer", h, "Received (Black-Box)", memo)
     save_wallet(w)
     add_event(f"RECEIVED 0zk TRANSFER +{amt} USDC ({tx_id[:12]}…)")
     return True
@@ -394,13 +394,16 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict 
     storage_usdc = round(real_fees * 0.20, 6) if roles.get("archive_data", True) else 0.0
     light_usdc = 0.0
     total_earned = round(seq_usdc + prover_usdc + val_usdc + storage_usdc, 6)
+    validator_combined = round(seq_usdc + prover_usdc + val_usdc, 6)
     uptime = max(1, int(time.time() - BOOT_TIME))
-    bt_s = max(0.05, int(node.get("BLOCK_TIME_MS", "50")) / 1000.0)
+    net_bt_ms = int(cfg.get("block_time_ms", 50) or 50)
+    bt_s = max(0.05, net_bt_ms / 1000.0)
     chain_age_s = max(60.0, height * bt_s)
     est_24h = round((total_earned / chain_age_s) * 86400.0, 4) if total_earned > 0 else 0.0
     pos_cfg = cfg.get("pos") or {}
     min_fee = max(0.0001, float(pos_cfg.get("min_fee_usdc", 0.001)))
     comm_pct = max(0.0, min(25.0, float(pos_cfg.get("commission_pct", 10.0))))
+    val_active = bool(roles.get("build_blocks", True) or roles.get("stateless_verify", True) or roles.get("prove_batches", True))
     return {
         "consensus_mode": "Delegated USDC PoS",
         "commission_pct": comm_pct,
@@ -408,18 +411,17 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict 
         "blocks_produced": height,
         "txs_processed": notes,
         "fees_earned_usdc": total_earned,
-        "tx_fees_usdc": round(seq_usdc + prover_usdc + val_usdc, 6),
+        "tx_fees_usdc": validator_combined,
         "storage_rewards_usdc": storage_usdc,
         "est_24h_usdc": est_24h,
         "fee_per_tx_usdc": min_fee,
+        "network_block_time_ms": net_bt_ms,
         "arb_settled_height": arb.get("l3_height", 0),
         "arb_escrow_usdc": arb.get("escrow_usdc", 0.0),
         "earnings_by_role": [
-            {"id": "build_blocks", "label": "Sequencer (tvorba bloků)", "active": bool(roles.get("build_blocks", True)), "earned_usdc": seq_usdc, "rate": "40 % z TX poplatků"},
-            {"id": "prove_batches", "label": "Arbitrum L3 Prover & Relayer", "active": bool(roles.get("prove_batches", True)), "earned_usdc": prover_usdc, "rate": "20 % z TX poplatků"},
-            {"id": "stateless_verify", "label": "Stateless Validátor", "active": bool(roles.get("stateless_verify", True)), "earned_usdc": val_usdc, "rate": "20 % z TX poplatků"},
-            {"id": "archive_data", "label": "Archive + Proof of Storage", "active": bool(roles.get("archive_data", True)), "earned_usdc": storage_usdc, "rate": "20 % z TX poplatků"},
-            {"id": "light_rpc", "label": "Light Node Header Feed", "active": bool(roles.get("light_rpc", True)), "earned_usdc": light_usdc, "rate": "Veřejná služba"},
+            {"id": "build_blocks", "label": "Validator & Sequencer", "active": val_active, "earned_usdc": validator_combined, "rate": "80% of TX fees"},
+            {"id": "archive_data", "label": "Archive Node", "active": bool(roles.get("archive_data", True)), "earned_usdc": storage_usdc, "rate": "20% of TX fees"},
+            {"id": "light_rpc", "label": "Public Light RPC", "active": bool(roles.get("light_rpc", True)), "earned_usdc": light_usdc, "rate": "Public service"},
         ],
     }
 
@@ -1141,11 +1143,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "configured": configured,
                 "config": redact_config(cfg),
                 "available_roles": [
-                    {"id": "build_blocks", "label": "Sequencer / Block Builder", "desc": "Vyrábí 50 ms bloky (20 bloků/s) a BFT checkpointy po 20 blocích"},
-                    {"id": "prove_batches", "label": "Arbitrum L3 Prover & Relayer", "desc": "Odesílá 32B Validium rooty + USDC vklady/výběry na Arbitrum"},
-                    {"id": "archive_data", "label": "Archive Node + Proof of Storage", "desc": "Ukládá šifrovaná těla poznámek na disk a vydělává Storage Pool odměny"},
-                    {"id": "stateless_verify", "label": "Stateless Validator (2 GB Bloom)", "desc": "Ověřuje podpisy na 4 jádrech + 0,0000% false-positive nullifier ochrana"},
-                    {"id": "light_rpc", "label": "Light Node Header Feed", "desc": "Sdílí živé hlavičky blok po bloku pro externí explorery a peněženky"},
+                    {"id": "build_blocks", "label": "Validator & Sequencer", "desc": "Builds & verifies 50 ms blocks, settles Validium proofs to Arbitrum Sepolia, and earns 80% of TX fees."},
+                    {"id": "archive_data", "label": "Archive Node", "desc": "Stores encrypted note history on disk, answers Proof of Storage challenges, and earns 20% of TX fees."},
+                    {"id": "light_rpc", "label": "Public Light RPC", "desc": "Exposes lightweight block headers & wallet queries for external explorers and browser wallets (minimal RAM/disk, public service)."},
                 ],
             })
         elif parsed.path == "/api/headers":
@@ -1177,12 +1177,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             lim = min(50, max(1, int(qs.get("limit", ["25"])[0])))
             _, cfg = load_node_config()
-            if is_light_client_mode(cfg):
-                pj = fetch_peer_json(cfg, f"/api/txs?limit={lim}")
-                if pj:
-                    return self._json(pj)
             idx = load_tx_index()[:lim]
             pub = [{k: v for k, v in x.items() if k not in ("owner_vk_hash", "tx_vk_hash")} for x in idx]
+            if peer_http_urls(cfg):
+                pj = fetch_peer_json(cfg, f"/api/txs?limit={lim}")
+                if pj and isinstance(pj.get("txs"), list):
+                    seen = {x.get("tx_id") for x in pub}
+                    for pt in pj["txs"]:
+                        if pt.get("tx_id") not in seen:
+                            pub.append(pt)
+                            seen.add(pt.get("tx_id"))
+                    pub.sort(key=lambda x: int(x.get("height") or 0), reverse=True)
+                    pub = pub[:lim]
             self._json({"ok": True, "txs": pub})
         elif parsed.path == "/api/tx":
             qs = urllib.parse.parse_qs(parsed.query)
@@ -1282,6 +1288,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "relayer_address": r_info.get("relayer_address", ""),
                 "cctp_deposits": cctp_deps,
                 "cctp_withdrawals": cctp_wds,
+                "incoming_transfers": [h for h in w.get("history", [])[:15] if h.get("kind") == "deposit" and ("0zk" in str(h.get("target", "")) or "Příchozí" in str(h.get("target", "")) or "Incoming" in str(h.get("target", "")))],
                 "history": w.get("history", [])[:30],
             })
         elif parsed.path == "/api/p2p/snapshot":
@@ -1322,16 +1329,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             })
         elif parsed.path == "/api/settlements":
             _, cfg = load_node_config()
-            if is_light_client_mode(cfg):
-                pj = fetch_peer_json(cfg, "/api/settlements")
-                if pj:
-                    return self._json(pj)
-            try:
-                node = parse_kv(tcp_rpc("STATUS"))
-            except Exception:
-                node = {}
-            arb = get_arb_l3_state(cfg)
-            l3 = cfg.get("l3", {})
             hist = []
             sp = os.path.join(DATA_DIR, "settlement_history.json")
             try:
@@ -1339,6 +1336,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     hist = json.load(open(sp))[:100]
             except Exception:
                 hist = []
+            if not hist and peer_http_urls(cfg):
+                pj = fetch_peer_json(cfg, "/api/settlements")
+                if pj and pj.get("settlements"):
+                    return self._json(pj)
+            try:
+                node = parse_kv(tcp_rpc("STATUS"))
+            except Exception:
+                node = {}
+            arb = get_arb_l3_state(cfg)
+            l3 = cfg.get("l3", {})
             self._json({
                 "ok": True,
                 "rollup_address": l3.get("rollup_address", ""),
@@ -1402,6 +1409,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception as ex:
                 node = {"ok": False, "error": str(ex)}
+            if node.get("ok") and int(node.get("BLOCK_TIME_MS", "0") or "0") == 0:
+                node["BLOCK_TIME_MS"] = str(int(cfg.get("block_time_ms", 50) or 50))
             arb = get_arb_l3_state(cfg)
             self._json({
                 "node": node,
@@ -1433,7 +1442,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if "min_fee_usdc" in body["pos"]:
                     pos_m["min_fee_usdc"] = round(max(0.0001, float(body["pos"]["min_fee_usdc"])), 6)
             if isinstance(body.get("roles"), dict):
-                merged.setdefault("roles", {}).update(body["roles"])
+                r_in = body["roles"]
+                merged.setdefault("roles", {}).update(r_in)
+                # Unified 3-role mapping: Validator & Sequencer controls build_blocks + stateless_verify + prove_batches
+                if "build_blocks" in r_in and "stateless_verify" not in r_in:
+                    merged["roles"]["stateless_verify"] = bool(r_in["build_blocks"])
+                    merged["roles"]["prove_batches"] = bool(r_in["build_blocks"]) and bool(merged.get("l3", {}).get("enabled", False))
             if merged.get("profile") == "light":
                 merged["roles"] = {"build_blocks": False, "prove_batches": False, "archive_data": False, "stateless_verify": False, "light_rpc": True}
                 merged.setdefault("l3", {})["enabled"] = False
@@ -1443,23 +1457,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         continue
                     merged.setdefault("l3", {})[lk] = lv
             os.makedirs(DATA_DIR, exist_ok=True)
-            # If joining an existing network as Validator/Archive/Full, trustlessly verify & sync 528B snapshot against Arbitrum Sepolia!
+            was_configured = os.path.exists(CONFIG_PATH)
+            needs_restart = (
+                (not was_configured)
+                or (cur.get("roles", {}).get("archive_data") != merged.get("roles", {}).get("archive_data"))
+                or (cur.get("roles", {}).get("build_blocks") != merged.get("roles", {}).get("build_blocks"))
+                or (cur.get("bloom_mb") != merged.get("bloom_mb"))
+                or (cur.get("block_time_ms") != merged.get("block_time_ms"))
+                or (cur.get("epoch_blocks") != merged.get("epoch_blocks"))
+                or (cur.get("l3", {}).get("enabled") != merged.get("l3", {}).get("enabled"))
+                or bool(body.get("validator_seed"))
+                or bool((body.get("l3") or {}).get("signer_key"))
+            )
             snap_res = None
-            if merged.get("profile") != "light" and peer_http_urls(merged):
+            if (not was_configured or not os.path.exists(os.path.join(DATA_DIR, "archive.bin.state"))) and merged.get("profile") != "light" and peer_http_urls(merged):
                 snap_res = trustless_sync_snapshot(merged)
             tmp_p = CONFIG_PATH + ".tmp"
             with open(tmp_p, "w", encoding="utf-8") as f:
                 json.dump(merged, f, indent=2)
             os.replace(tmp_p, CONFIG_PATH)
             register_self_on_peers(merged)
-            with open(os.path.join(DATA_DIR, "reload_requested"), "w") as rf:
-                rf.write(str(int(time.time())))
-            try:
-                tcp_rpc("SHUTDOWN")
-            except Exception:
-                pass
-            add_event("Setup uložen -> spouštím uzel s novými rolemi.")
-            self._json({"ok": True, "configured": True, "config": redact_config(merged), "snapshot_sync": snap_res})
+            if needs_restart:
+                with open(os.path.join(DATA_DIR, "reload_requested"), "w") as rf:
+                    rf.write(str(int(time.time())))
+                try:
+                    tcp_rpc("SHUTDOWN")
+                except Exception:
+                    pass
+                add_event("Settings saved -> restarting node (~1 s).")
+            else:
+                add_event("Settings saved live (zero restart).")
+            self._json({"ok": True, "configured": True, "restarted": needs_restart, "config": redact_config(merged), "snapshot_sync": snap_res})
         elif parsed.path == "/api/tx/decrypt":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
