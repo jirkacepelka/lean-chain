@@ -302,7 +302,7 @@ def get_arb_l3_state(cfg: dict) -> dict:
     return dict(_arb_cache)
 
 
-def trustless_sync_snapshot(cfg: dict) -> dict:
+def trustless_sync_snapshot(cfg: dict, shutdown_first: bool = False) -> dict:
     """Trustlessly download 528B state snapshot from peer and verify BLAKE2b checksum + Arbitrum Sepolia roots."""
     import base64
     peers = peer_http_urls(cfg)
@@ -344,6 +344,13 @@ def trustless_sync_snapshot(cfg: dict) -> dict:
             if not cm_ok or not nf_ok:
                 add_event(f"TRUSTLESS REJECTED {base}: kořeny snapshotu neodpovídají Arbitrum Sepolia!")
                 continue
+            if shutdown_first:
+                # Stop running node BEFORE writing snapshot so its SHUTDOWN handler cannot overwrite archive.bin.state!
+                try:
+                    tcp_rpc("SHUTDOWN")
+                except Exception:
+                    pass
+                time.sleep(0.15)
             state_dst = os.path.join(DATA_DIR, "archive.bin.state")
             os.makedirs(DATA_DIR, exist_ok=True)
             with open(state_dst + ".tmp", "wb") as f:
@@ -715,13 +722,9 @@ def follower_watchdog_loop():
             if peer_h > local_h + 60:
                 stale_ticks += 1
                 if stale_ticks >= 2:
-                    res = trustless_sync_snapshot(cfg)
+                    res = trustless_sync_snapshot(cfg, shutdown_first=True)
                     if res.get("ok"):
                         add_event(f"AUTO-HEAL: Peer přeskočil ring-buffer -> trustless resync na #{res['height']}")
-                        try:
-                            tcp_rpc("SHUTDOWN")
-                        except Exception:
-                            pass
                     stale_ticks = 0
             else:
                 stale_ticks = 0
