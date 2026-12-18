@@ -375,7 +375,7 @@ footer{padding-top:16px;margin-top:20px;font-size:12px}
 <!-- Validator Admin Tools (Release Governance + Events Log only — no test quick actions!) -->
 <div id="tools" class="stack" style="margin-top:12px">
   <section class="card between" id="release"><div class="stack tight"><h3 id="version"></h3><span id="upgrade"></span><small id="quorum"></small></div>
-  <div class="row"><button id="check">Ověřit vydání</button><button id="approve" class="primary" hidden>Schválit aktualizaci</button><button id="cancel" hidden>Zrušit hlas</button></div></section>
+  <div class="row"><button id="check">Ověřit vydání</button><button id="approve" class="primary" hidden>Schválit</button><button id="reject" hidden>Odmítnout</button><button id="cancel" hidden>Zrušit hlas</button></div></section>
   <section class="card white stack"><h2>Události uzlu</h2><pre id="events"></pre></section>
 </div>
 
@@ -562,13 +562,14 @@ function isNewerVer(a,b){
  for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return true;if((x[i]||0)<(y[i]||0))return false}
  return false
 }
- const fresh=r.available&&r.tag&&isNewerVer(r.tag,n.VERSION), pending=n.UPG_VER&&n.UPG_VER!=='none'
+ let rejectedTag='';try{rejectedTag=localStorage.getItem('lc-rejected-ver')||''}catch{}
+ const fresh=r.available&&r.tag&&isNewerVer(r.tag,n.VERSION)&&r.tag!==rejectedTag, pending=n.UPG_VER&&n.UPG_VER!=='none'
  $('release').className='card between '+(fresh||pending?'lime':'')
  $('release').style.order=fresh||pending?'-1':'1'
  const owner=fresh||pending?$('alerts'):$('tools');if($('release').parentElement!==owner)owner.prepend($('release'));set('version',fresh?'Nové vydání '+r.tag:'Verze uzlu '+(n.VERSION||'—'))
  set('upgrade',pending?'Hlasování o '+n.UPG_VER+' · blok #'+n.UPG_HEIGHT:r.error||r.title||'Koordinovaná aktualizace z GitHubu')
- set('quorum','Pro schválení je nutné více než ⅔ stake · '+fmt(n.UPG_STAKE)+' / '+fmt(n.STAKE)+(n.UPG_QUORUM=='1'?' · Schváleno':'')+(n.UPG_WAITING=='1'?' · Čeká na aktivaci':''))
- $('approve').hidden=!fresh||offline||pending;$('cancel').hidden=!pending||offline
+ set('quorum','PoA / BFT konsenzus · '+fmt(n.UPG_STAKE)+' / '+fmt(n.STAKE)+(n.UPG_QUORUM=='1'?' · Schváleno':'')+(n.UPG_WAITING=='1'?' · Čeká na aktivaci':''))
+ $('approve').hidden=!fresh||offline||pending;$('reject').hidden=!fresh||offline||pending;$('cancel').hidden=!pending||offline
  renderValidatorEarnings(n,s,c,statusData.validator_stats||{})
  renderValidators(n,s,c,statusData.validator_stats||{})
 }
@@ -744,7 +745,8 @@ $('wUnstakeBtn').onclick=e=>{
 }
 $('wClaimBtn').onclick=e=>action(e.currentTarget,async()=>{const r=await request('wallet/claim',{});toast('Připsáno +'+r.claimed+' USDC');refreshWallet()})
 setInterval(()=>{if(currentTab==='wallet')refreshWallet();if(currentTab==='explorer'&&expSub==='mempool')refreshMempool()},2500)
-$('check').onclick=e=>action(e.currentTarget,async()=>{const r=await request('release/check',{});toast(r.error||r.tag||'Kontrola dokončena')})
+$('check').onclick=e=>action(e.currentTarget,async()=>{try{localStorage.removeItem('lc-rejected-ver')}catch{};const r=await request('release/check',{});toast(r.error||r.tag||'Kontrola dokončena')})
+$('reject').onclick=()=>{const tag=statusData.release?.tag;if(!tag)return;try{localStorage.setItem('lc-rejected-ver',tag)}catch{};toast('Vydání '+tag+' odmítnuto');renderStatus()}
 $('cancel').onclick=()=>confirmAction('Zrušit hlas?','Odvoláte hlas uzlu pro aktualizaci.','upgrade/cancel')
 $('approve').onclick=()=>{
  const r=statusData.release
