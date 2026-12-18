@@ -138,7 +138,7 @@ inductive TxError where
 structure ChainConfig where
   maxTxsPerBlock    : Nat    := 1000
   minFee            : UInt64 := 1
-  epochBlocks       : UInt64 := 100
+  epochBlocks       : UInt64 := 20
   minValidatorStake : UInt64 := 10_000
   slashPenalty      : UInt64 := 5_000
   maxSupply         : UInt64 := 21_000_000

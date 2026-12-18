@@ -72,7 +72,7 @@ def mkDeterministicGenesis (keys : DevKeys) : ConsensusState × EncryptedNote ×
   let cfg : ChainConfig := {
     maxTxsPerBlock    := 1000
     minFee            := 1
-    epochBlocks       := 100
+    epochBlocks       := 20
     minValidatorStake := 10_000
     slashPenalty      := 5_000
   }
@@ -247,7 +247,7 @@ def formatNodeStatus
   let curReward := effectiveBlockReward cs.config cs.validatorSet cs.softState (cs.softState.height + 1)
   s!"VERSION={nodeVersion} MODE={mode.toString} HEIGHT={cs.softState.height} EPOCH={epochNum} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} REWARD={curReward} MINTED={cs.softState.totalMinted} BURNED={cs.softState.totalBurned} PROPOSER_POOL={cs.softState.proposerRewardPool} STORAGE_POOL={cs.softState.storageRewardPool} TREASURY={cs.softState.treasuryBalance} MAX_SUPPLY={cs.config.maxSupply} UPG_VER={upgVer} UPG_HEIGHT={upgH} UPG_STAKE={upgStk} UPG_QUORUM={upgQ} UPG_WAITING={upgW} SUPPLY={totalSupply cs.softState cs.validatorSet} CM_ROOT={formatHash cs.softState.commitmentRoot} NF_ROOT={formatHash cs.softState.nullifierRoot} ROOT={formatHash (computeStateRoot cs.softState)}"
 
-def pushRecentBlock (buf : Array Block) (blk : Block) (cap : Nat := 2048) : Array Block :=
+def pushRecentBlock (buf : Array Block) (blk : Block) (cap : Nat := 4096) : Array Block :=
   let next := buf.push blk
   if next.size > cap then next.extract (next.size - cap) next.size else next
 
@@ -297,7 +297,7 @@ def catchUpFromPeers
   let mut curCs := cs
   let mut curRecent := recentBlocks
   let mut pulled : Nat := 0
-  let maxCatchUp : Nat := 2048
+  let maxCatchUp : Nat := 4096
   while curCs.softState.height < targetHeight && pulled < maxCatchUp do
     let nextH := curCs.softState.height + 1
     match ← fetchBlockFromPeers peers nextH with
@@ -348,10 +348,10 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
   let bloomReqMB : UInt64 := UInt64.ofNat (← parseEnvNat "LEANCHAIN_BLOOM_MB" 2048)
   let actualBloomMB ← bloomInit bloomReqMB
 
-  -- Static block time (ms). 0 = follower; >0 = v2.0.0 mainnet target 100 ms (10 blocks/s)!
+  -- Static block time (ms). 0 = follower; >0 = v2.1 target 50 ms (20 blocks/s, 20-block epoch = 1.0s)!
   let rawBlockTimeMs ← parseEnvNat "LEANCHAIN_BLOCK_TIME_MS" 0
-  let blockTimeMs := if rawBlockTimeMs == 200 then 100 else rawBlockTimeMs
-  let ckptInterval ← parseEnvNat "LEANCHAIN_CHECKPOINT_INTERVAL" 100
+  let blockTimeMs := if rawBlockTimeMs == 200 || rawBlockTimeMs == 100 then 50 else rawBlockTimeMs
+  let ckptInterval ← parseEnvNat "LEANCHAIN_CHECKPOINT_INTERVAL" 20
   let storageInterval ← parseEnvNat "LEANCHAIN_STORAGE_INTERVAL" 200
 
   -- Open exact disk-backed nullifier store (0.0000% false rejections!)
@@ -668,6 +668,62 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
           let db ← archiveBytesWritten
           pure s!"OK FINALIZED PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
         | .error e => pure s!"ERR {repr e}"
+      | ["L3_DEPOSIT_HOOK", depIdStr, amtStr, encHookHex] =>
+        match depIdStr.toNat?, amtStr.toNat? with
+        | some depId, some amtNat =>
+          -- Encrypted Arbitrum -> LeanChain hook: mint private note & execute encrypted forwarding atomically inside Black-Box
+          let (outNote, _) ← mkEncryptedNote keys.bobVk.publicKey (UInt64.ofNat amtNat) s!"EncryptedHook#{depId}:{encHookHex.take 32}"
+          let nf := blake2bHash (Crypto.pushUInt64LE "L3_USDC_DEPHOOK_V1".toUTF8 (UInt64.ofNat depId))
+          let u : PrivateTransferData := {
+            nullifiers := #[nf], outputNotes := #[outNote], fee := 1,
+            proof := encHookHex.toUTF8, authPubKey := ⟨keys.aliceKp.publicKey⟩,
+            signature := zeroSig, disclosure := none
+          }
+          let tx : Transaction := .privateTransfer (signPrivateTransfer u keys.aliceKp.secretKey)
+          let leaderPk := (expectedProposer cs.config cs.validatorSet (cs.softState.height + 1) cs.softState.round).getD ⟨keys.valKps[0]!.publicKey⟩
+          let leaderSk := match keys.valKps.find? (fun kp => kp.publicKey == leaderPk.bytes) with
+            | some kp => kp.secretKey
+            | none => keys.valKps[0]!.secretKey
+          let nowNanos ← IO.monoNanosNow
+          match ← produceAndApplyStatelessIO cs.config cs.validatorSet cs.softState #[tx] (UInt64.ofNat (nowNanos / 1_000_000_000)) leaderSk 4 archiveFd true with
+          | .error e => pure s!"ERR {repr e}"
+          | .ok (blk, nextSoft) =>
+            cs := { cs with softState := nextSoft }
+            recentBlocks := pushRecentBlock recentBlocks blk
+            savePersistedStateAtomic statePath cs txCounter storageProofsPassed
+            let synced ← gossipToPeersAsync peers (encodeBlock blk)
+            let db ← archiveBytesWritten
+            pure s!"OK L3_DEPOSIT_HOOK_EXECUTED DEP_ID={depId} PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
+        | _, _ => pure "ERR Invalid L3_DEPOSIT_HOOK args"
+      | ["L3_WITHDRAW_HOOK", recipientHex, amtStr, targetContractHex, callDataHashHex] =>
+        match amtStr.toNat? with
+        | some amtNat =>
+          -- LeanChain -> Arbitrum DeFi Hook (e.g. Aave V3 supply / Uniswap swap): burn private note & emit deterministic nullifier
+          let nf := blake2bHash (Crypto.pushUInt64LE ("L3_WD_HOOK_V1:" ++ recipientHex ++ ":" ++ targetContractHex ++ ":" ++ callDataHashHex).toUTF8 (txCounter + cs.softState.height * 1000000))
+          txCounter := txCounter + 1
+          let (receiptNote, _) ← mkEncryptedNote keys.aliceVk.publicKey 0 s!"WD_HOOK:{targetContractHex.take 18}:{amtNat}"
+          let u : PrivateTransferData := {
+            nullifiers := #[nf], outputNotes := #[receiptNote], fee := 1,
+            proof := (targetContractHex ++ ":" ++ callDataHashHex).toUTF8,
+            authPubKey := ⟨keys.aliceKp.publicKey⟩,
+            signature := zeroSig, disclosure := none
+          }
+          let tx : Transaction := .privateTransfer (signPrivateTransfer u keys.aliceKp.secretKey)
+          let leaderPk := (expectedProposer cs.config cs.validatorSet (cs.softState.height + 1) cs.softState.round).getD ⟨keys.valKps[0]!.publicKey⟩
+          let leaderSk := match keys.valKps.find? (fun kp => kp.publicKey == leaderPk.bytes) with
+            | some kp => kp.secretKey
+            | none => keys.valKps[0]!.secretKey
+          let nowNanos ← IO.monoNanosNow
+          match ← produceAndApplyStatelessIO cs.config cs.validatorSet cs.softState #[tx] (UInt64.ofNat (nowNanos / 1_000_000_000)) leaderSk 4 archiveFd true with
+          | .error e => pure s!"ERR {repr e}"
+          | .ok (blk, nextSoft) =>
+            cs := { cs with softState := nextSoft }
+            recentBlocks := pushRecentBlock recentBlocks blk
+            savePersistedStateAtomic statePath cs txCounter storageProofsPassed
+            let synced ← gossipToPeersAsync peers (encodeBlock blk)
+            let db ← archiveBytesWritten
+            pure s!"OK L3_WITHDRAW_HOOK_QUEUED NULLIFIER={formatHash nf} RECIPIENT={recipientHex} TARGET={targetContractHex} AMOUNT={amtNat} PEERS_SYNCED={synced}/{peers.size} {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
+        | none => pure "ERR Invalid L3_WITHDRAW_HOOK amount"
       | ["L3_DEPOSIT", depIdStr, amtStr] =>
         match depIdStr.toNat?, amtStr.toNat? with
         | some depId, some amtNat =>

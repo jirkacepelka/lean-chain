@@ -5,9 +5,9 @@
   "rpcUrl": "https://sepolia-rollup.arbitrum.io/rpc",
   "deployer": "0xEf4b5510E92777039e8d611616c3cFB3b716A427",
   "usdc": "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
-  "verifier": "0x759cDe7ae64Ae903FB9063636048fd582659F408",
-  "rollup": "0x860CF92BBD84B2a1aCBBb5E5cfD0925389b2078a",
+  "verifier": "0xeB6C9b898b2643BEEEC6464D89e341729Ee67b9e",
+  "rollup": "0x541766C44f9aD517D954db081CA58A8832B913D5",
   "timelockDelaySec": 60,
-  "explorerUrl": "https://sepolia.arbiscan.io/address/0x860CF92BBD84B2a1aCBBb5E5cfD0925389b2078a",
-  "deployedAt": "2026-12-18T11:02:10.075Z"
+  "explorerUrl": "https://sepolia.arbiscan.io/address/0x541766C44f9aD517D954db081CA58A8832B913D5",
+  "deployedAt": "2026-12-18T11:45:35.776Z"
 }

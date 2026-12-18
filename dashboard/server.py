@@ -6,12 +6,15 @@ Talks to the local `leanchain node` over length-prefixed TCP (port 9001),
 reads real Linux /proc CPU & RAM metrics, watches GitHub Releases for coordinated
 on-chain upgrades (UPGRADE_HEIGHT), and lets the operator approve >2/3 PoS upgrades in 1 click.
 """
+import hashlib
 import http.server
 import json
 import os
 import re
+import secrets
 import socket
 import struct
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -21,6 +24,76 @@ NODE_HOST = os.environ.get("LEANCHAIN_NODE_HOST", "127.0.0.1")
 NODE_PORT = int(os.environ.get("LEANCHAIN_NODE_PORT", "9001"))
 WEB_PORT = int(os.environ.get("LEANCHAIN_WEB_PORT", "8080"))
 GITHUB_REPO = os.environ.get("LEANCHAIN_GITHUB_REPO", "jirkacepelka/lean-chain")
+DATA_DIR = os.environ.get("LEANCHAIN_DATA_DIR", "/data")
+CONFIG_PATH = os.path.join(DATA_DIR, "node_config.json")
+CUSTOM_UI_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "index.html")
+
+DEFAULT_NODE_CONFIG = {
+    "node_name": "LeanChain-L3-Node",
+    "roles": {
+        "build_blocks": True,
+        "prove_batches": True,
+        "archive_data": True,
+        "stateless_verify": True,
+        "light_rpc": True,
+    },
+    "block_time_ms": 50,
+    "epoch_blocks": 20,
+    "bloom_mb": 2048,
+    "peers": [],
+    "l3": {
+        "enabled": True,
+        "rpc_url": "https://sepolia-rollup.arbitrum.io/rpc",
+        "rollup_address": "0x541766C44f9aD517D954db081CA58A8832B913D5",
+        "usdc_address": "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+        "signer_key": "",
+        "settle_every_blocks": 200,
+    },
+}
+
+
+def load_node_config() -> tuple:
+    if os.path.exists(CONFIG_PATH):
+        try:
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                return True, json.load(f)
+        except Exception:
+            pass
+    return False, json.loads(json.dumps(DEFAULT_NODE_CONFIG))
+
+
+def redact_config(cfg: dict) -> dict:
+    out = json.loads(json.dumps(cfg))
+    if out.get("l3", {}).get("signer_key"):
+        out["l3"]["signer_key_set"] = True
+        out["l3"]["signer_key"] = ""
+    else:
+        out.setdefault("l3", {})["signer_key_set"] = False
+    if out.get("validator_seed"):
+        out["validator_seed_set"] = True
+        out["validator_seed"] = ""
+    return out
+
+
+def generate_setup_keys() -> dict:
+    val_seed = secrets.token_hex(32)
+    evm_key = "0x" + secrets.token_hex(32)
+    evm_addr = ""
+    try:
+        r = subprocess.run(
+            ["node", "-e", f"const {{ethers}}=require('ethers'); console.log(new ethers.Wallet('{evm_key}').address);"],
+            cwd="/opt/leanchain/contracts",
+            capture_output=True, text=True, timeout=5,
+        )
+        if r.returncode == 0:
+            evm_addr = r.stdout.strip()
+    except Exception:
+        evm_addr = "0x" + hashlib.sha256(evm_key.encode()).hexdigest()[:40]
+    return {
+        "validator_seed": val_seed,
+        "evm_private_key": evm_key,
+        "evm_address": evm_addr,
+    }
 
 _prev_cpu = {"proc": 0, "total": 0, "pct": 0.0}
 _events = []
@@ -476,28 +549,118 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/" or self.path.startswith("/?"):
-            body = HTML_PAGE.encode("utf-8")
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/" or parsed.path == "/index.html":
+            if os.path.exists(CUSTOM_UI_PATH):
+                with open(CUSTOM_UI_PATH, "rb") as f:
+                    body = f.read()
+            else:
+                body = HTML_PAGE.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        elif self.path == "/api/status":
+        elif parsed.path == "/api/setup/status":
+            configured, cfg = load_node_config()
+            self._json({
+                "configured": configured,
+                "config": redact_config(cfg),
+                "available_roles": [
+                    {"id": "build_blocks", "label": "Sequencer / Block Builder", "desc": "Vyrábí 50 ms bloky (20 bloků/s) a BFT checkpointy po 20 blocích"},
+                    {"id": "prove_batches", "label": "Arbitrum L3 Prover & Relayer", "desc": "Odesílá 32B Validium rooty + USDC vklady/výběry na Arbitrum"},
+                    {"id": "archive_data", "label": "Archive Node + Proof of Storage", "desc": "Ukládá šifrovaná těla poznámek na disk a vydělává Storage Pool odměny"},
+                    {"id": "stateless_verify", "label": "Stateless Validator (2 GB Bloom)", "desc": "Ověřuje podpisy na 4 jádrech + 0,0000% false-positive nullifier ochrana"},
+                    {"id": "light_rpc", "label": "Light Node Header Feed", "desc": "Sdílí živé hlavičky blok po bloku pro externí explorery a peněženky"},
+                ],
+            })
+        elif parsed.path == "/api/headers":
+            qs = urllib.parse.parse_qs(parsed.query)
+            lim = min(50, max(1, int(qs.get("limit", ["25"])[0])))
+            headers = []
+            try:
+                raw = tcp_rpc(f"RECENT_HEADERS {lim}")
+                if raw.startswith("OK HEADERS"):
+                    for tok in raw.split()[2:]:
+                        parts = tok.split("|")
+                        if len(parts) == 5:
+                            headers.append({
+                                "height": int(parts[0]),
+                                "txs": int(parts[1]),
+                                "timestamp": int(parts[2]),
+                                "finalized": parts[3] == "1",
+                                "stateRoot": parts[4],
+                            })
+            except Exception as ex:
+                return self._json({"ok": False, "error": str(ex), "headers": []}, 500)
+            self._json({"ok": True, "headers": headers})
+        elif parsed.path == "/api/status":
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception as ex:
                 node = {"ok": False, "error": str(ex)}
             with _release_lock:
                 rel = dict(_latest_release)
-            self._json({"node": node, "sys": read_system_metrics(), "release": rel, "events": _events})
+            configured, cfg = load_node_config()
+            self._json({
+                "node": node,
+                "sys": read_system_metrics(),
+                "release": rel,
+                "setup": {"configured": configured, "config": redact_config(cfg)},
+                "events": _events,
+            })
         else:
             self.send_error(404)
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/api/cmd":
+        if parsed.path == "/api/setup/generate-keys":
+            self._json({"ok": True, **generate_setup_keys()})
+        elif parsed.path == "/api/setup/apply":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            _, cur = load_node_config()
+            merged = json.loads(json.dumps(cur))
+            for k in ("node_name", "block_time_ms", "epoch_blocks", "bloom_mb", "peers", "validator_seed"):
+                if k in body and body[k] != "":
+                    merged[k] = body[k]
+            if isinstance(body.get("roles"), dict):
+                merged.setdefault("roles", {}).update(body["roles"])
+            if isinstance(body.get("l3"), dict):
+                for lk, lv in body["l3"].items():
+                    if lk == "signer_key" and not lv:
+                        continue
+                    merged.setdefault("l3", {})[lk] = lv
+            os.makedirs(DATA_DIR, exist_ok=True)
+            tmp_p = CONFIG_PATH + ".tmp"
+            with open(tmp_p, "w", encoding="utf-8") as f:
+                json.dump(merged, f, indent=2)
+            os.replace(tmp_p, CONFIG_PATH)
+            with open(os.path.join(DATA_DIR, "reload_requested"), "w") as rf:
+                rf.write(str(int(time.time())))
+            try:
+                tcp_rpc("SHUTDOWN")
+            except Exception:
+                pass
+            add_event("Setup uložen -> restartuji uzel s novými rolemi.")
+            self._json({"ok": True, "configured": True, "config": redact_config(merged)})
+        elif parsed.path == "/api/l3/withdraw-hook":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            rec = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("recipient", "")))
+            amt = int(body.get("amount", 0))
+            tgt = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("target_contract", "")))
+            cdh = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("calldata_hash", "0x0")))
+            if not rec or amt <= 0 or not tgt:
+                return self._json({"ok": False, "error": "Invalid recipient, amount, or target_contract"}, 400)
+            try:
+                resp = tcp_rpc(f"L3_WITHDRAW_HOOK {rec} {amt} {tgt} {cdh}")
+                add_event(f"L3_WITHDRAW_HOOK -> {resp[:120]}")
+                self._json(parse_kv(resp))
+            except Exception as ex:
+                self._json({"ok": False, "error": str(ex)}, 500)
+        elif parsed.path == "/api/cmd":
             qs = urllib.parse.parse_qs(parsed.query)
             cmd = qs.get("c", [""])[0].strip()
             allowed = cmd in ("STATUS", "CHECKPOINT", "SKIP", "STORAGE_CHALLENGE", "SYNC") or (

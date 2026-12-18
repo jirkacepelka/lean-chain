@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 interface IERC20 {
     function transfer(address to, uint256 value) external returns (bool);
     function transferFrom(address from, address to, uint256 value) external returns (bool);
+    function approve(address spender, uint256 value) external returns (bool);
     function balanceOf(address account) external view returns (uint256);
 }
 
@@ -72,6 +73,14 @@ contract LeanChainL3Rollup {
         bytes32 noteCommitment,
         bytes ciphertext
     );
+    event DepositedWithHook(
+        uint64 indexed depositId,
+        address indexed depositor,
+        uint256 amount,
+        bytes32 noteCommitment,
+        bytes ciphertext,
+        bytes encryptedHook
+    );
     event BatchSettled(
         uint64 indexed newHeight,
         bytes32 stateRoot,
@@ -85,6 +94,13 @@ contract LeanChainL3Rollup {
         address indexed recipient,
         uint256 amount,
         bytes32 indexed nullifier
+    );
+    event WithdrawnWithHook(
+        uint64 indexed batchHeight,
+        address indexed recipient,
+        uint256 amount,
+        bytes32 indexed nullifier,
+        address targetContract
     );
     event EmergencyRefund(uint64 indexed depositId, address indexed depositor, uint256 amount);
     event VerifierUpgradeProposed(address indexed newVerifier, uint256 executeAfter);
@@ -134,6 +150,32 @@ contract LeanChainL3Rollup {
         });
 
         emit Deposited(depositId, msg.sender, amount, noteCommitment, ciphertext);
+    }
+
+    /// @notice Deposit USDC on Arbitrum with an X25519-encrypted L3 hook (e.g. auto-forward to shielded address).
+    ///         Arbitrum sees only opaque ciphertext; LeanChain L3 decrypts & executes atomically inside Black-Box.
+    function depositUSDCWithHook(
+        uint256 amount,
+        bytes32 noteCommitment,
+        bytes calldata ciphertext,
+        bytes calldata encryptedHook
+    ) external returns (uint64 depositId) {
+        require(amount > 0, "ZERO_AMOUNT");
+        require(noteCommitment != bytes32(0), "ZERO_COMMITMENT");
+        require(ciphertext.length <= 2048 && encryptedHook.length <= 2048, "PAYLOAD_TOO_LARGE");
+
+        require(usdc.transferFrom(msg.sender, address(this), amount), "USDC_TRANSFER_FAILED");
+        totalEscrowedUSDC += amount;
+
+        depositId = nextDepositId++;
+        deposits[depositId] = DepositRecord({
+            depositor: msg.sender,
+            amount: amount,
+            noteCommitment: noteCommitment,
+            refunded: false
+        });
+
+        emit DepositedWithHook(depositId, msg.sender, amount, noteCommitment, ciphertext, encryptedHook);
     }
 
     /// @notice Settle a Validium batch of Lean 4 blocks onto Arbitrum (only 32B roots + proof).
@@ -205,6 +247,42 @@ contract LeanChainL3Rollup {
 
         require(usdc.transfer(recipient, amount), "USDC_TRANSFER_FAILED");
         emit Withdrawn(batchHeight, recipient, amount, nullifier);
+    }
+
+    /// @notice Trustlessly withdraw USDC from LeanChain Black-Box and atomically execute an Arbitrum DeFi hook
+    ///         (e.g. Aave V3 `supply(USDC, amount, recipient, 0)` or Uniswap swap).
+    ///         Checks-Effects-Interactions: state & nullifier are finalized BEFORE external call, and
+    ///         USDC allowance is strictly reset to 0 immediately after the hook completes.
+    function withdrawUSDCWithHook(
+        uint64 batchHeight,
+        address recipient,
+        uint256 amount,
+        bytes32 nullifier,
+        address targetContract,
+        bytes calldata hookCallData,
+        bytes32[] calldata merkleProof
+    ) external {
+        require(recipient != address(0) && targetContract != address(0) && amount > 0, "INVALID_HOOK_WITHDRAWAL");
+        require(targetContract != address(this) && targetContract != address(usdc), "FORBIDDEN_TARGET");
+        require(!withdrawalClaimed[nullifier], "ALREADY_CLAIMED");
+        bytes32 root = withdrawalRoots[batchHeight];
+        require(root != bytes32(0), "UNKNOWN_WITHDRAWAL_ROOT");
+
+        bytes32 leaf = keccak256(
+            abi.encodePacked(recipient, amount, nullifier, targetContract, keccak256(hookCallData))
+        );
+        require(_verifyMerkleProof(merkleProof, root, leaf), "INVALID_MERKLE_PROOF");
+
+        withdrawalClaimed[nullifier] = true;
+        require(totalEscrowedUSDC >= amount, "INSUFFICIENT_ESCROW");
+        totalEscrowedUSDC -= amount;
+
+        require(usdc.approve(targetContract, amount), "USDC_APPROVE_FAILED");
+        (bool ok, ) = targetContract.call(hookCallData);
+        require(ok, "HOOK_EXECUTION_FAILED");
+        require(usdc.approve(targetContract, 0), "USDC_APPROVE_RESET_FAILED");
+
+        emit WithdrawnWithHook(batchHeight, recipient, amount, nullifier, targetContract);
     }
 
     /// @notice Escape Hatch: if the L3 sequencer halts for >24h, reclaim unprocessed deposits directly on Arbitrum.

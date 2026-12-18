@@ -1,27 +1,22 @@
 name: leanchain
 services:
-  leanchain-archive:
+  leanchain:
     image: ghcr.io/jirkacepelka/lean-chain:latest
-    container_name: leanchain-archive
+    container_name: leanchain-node
     restart: unless-stopped
     ports:
-      - "18080:8080"  # Archive Node Web GUI
-      - "19001:9001"  # Archive Node P2P + TCP RPC
+      - "18080:8080"  # Walkthrough Setup, Node Dashboard & Explorer UI
+      - "19001:9001"  # LeanChain P2P + Light Node TCP RPC
     volumes:
-      - /DATA/AppData/leanchain/archive:/data
+      - /DATA/AppData/leanchain/node:/data
     environment:
-      - LEANCHAIN_MODE=archive
-      - LEANCHAIN_BLOOM_MB=2048
-      - LEANCHAIN_BLOCK_TIME_MS=100
-      - LEANCHAIN_CHECKPOINT_INTERVAL=100
-      - LEANCHAIN_STORAGE_INTERVAL=200
+      - LEANCHAIN_DATA_DIR=/data
       - LEANCHAIN_ARCHIVE_FILE=/data/archive.bin
       - LEANCHAIN_NF_FILE=/data/nullifiers.bin
       - LEANCHAIN_STATE_FILE=/data/state.bin
-      - LEANCHAIN_VERSION=v2.0.0
-      - LEANCHAIN_VALIDATOR_INDICES=0,1
+      - LEANCHAIN_VERSION=v2.1.0-l3
+      - LEANCHAIN_VALIDATOR_INDICES=0,1,2,3
       - LEANCHAIN_GITHUB_REPO=jirkacepelka/lean-chain
-      - LEANCHAIN_PEERS=192.168.0.98:19002
       - LEANCHAIN_NODE_HOST=127.0.0.1
       - LEANCHAIN_NODE_PORT=9001
       - LEANCHAIN_WEB_PORT=8080
@@ -34,56 +29,20 @@ services:
       ports:
         - container: "8080"
           description:
-            en_us: LeanChain Archive Node Web GUI
+            en_us: LeanChain Unified Node Setup & Dashboard UI
         - container: "9001"
           description:
-            en_us: LeanChain Archive Node P2P/RPC
-
-  leanchain-stateless:
-    image: ghcr.io/jirkacepelka/lean-chain:latest
-    container_name: leanchain-stateless
-    restart: unless-stopped
-    ports:
-      - "18081:8080"  # Stateless Validator Web GUI
-      - "19002:9001"  # Stateless Validator P2P + TCP RPC
-    volumes:
-      - /DATA/AppData/leanchain/stateless:/data
-    environment:
-      - LEANCHAIN_MODE=stateless
-      - LEANCHAIN_BLOOM_MB=2048
-      - LEANCHAIN_BLOCK_TIME_MS=0
-      - LEANCHAIN_NF_FILE=/data/nullifiers.bin
-      - LEANCHAIN_STATE_FILE=/data/state.bin
-      - LEANCHAIN_VERSION=v2.0.0
-      - LEANCHAIN_VALIDATOR_INDICES=2,3
-      - LEANCHAIN_GITHUB_REPO=jirkacepelka/lean-chain
-      - LEANCHAIN_PEERS=192.168.0.98:19001
-      - LEANCHAIN_NODE_HOST=127.0.0.1
-      - LEANCHAIN_NODE_PORT=9001
-      - LEANCHAIN_WEB_PORT=8080
-    deploy:
-      resources:
-        limits:
-          cpus: "4.0"
-          memory: 2560M
-    x-casaos:
-      ports:
-        - container: "8080"
-          description:
-            en_us: LeanChain Stateless Validator Web GUI
-        - container: "9001"
-          description:
-            en_us: LeanChain Stateless Validator P2P/RPC
+            en_us: LeanChain P2P & Light Node RPC
 x-casaos:
   architectures:
     - amd64
-  main: leanchain-archive
+  main: leanchain
   title:
-    en_us: LeanChain ($LEAN) P2P PoS
+    en_us: LeanChain Arbitrum L3 Node
   tagline:
-    en_us: Synchronized P2P PoS Private Blockchain (Archive + Stateless)
+    en_us: Unified Single-Node 100% Black-Box Lean 4 Arbitrum L3 (50ms blocks, 20-block epochs, USDC Hooks)
   description:
-    en_us: Synchronized P2P Lean 4 PoS private blockchain with exact disk-backed nullifier store (0% false positives), 2 GB Bloom filter, Proof of Storage challenges, and live Web Dashboard GUI.
+    en_us: Single-node Lean 4 Validium L3 on Arbitrum Sepolia with interactive walkthrough setup, modular roles (Sequencer / Prover / Archive / Stateless / Light), encrypted cross-chain USDC & DeFi hooks, and zero-sorry formal verification.
   port_map: "18080"
   scheme: http
   index: /
