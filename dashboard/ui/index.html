@@ -457,13 +457,15 @@ header .wrap.bar nav{margin-right:auto}
 .valSub{font-size:12px;color:var(--muted);margin-top:2px}
 .valRight{display:flex;align-items:center;gap:18px;flex:none;text-align:right}
 .valPower{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
-.walletGate{max-width:480px;margin:28px auto;padding:28px;gap:18px}
-.walletHero3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.walletStat{padding:20px;border-radius:14px;border:1px solid var(--line);background:var(--paper);display:flex;flex-direction:column;gap:8px}
-.walletStat .big{font-size:28px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.walletStat .sub{font-size:12px;color:var(--muted)}
-.walletBar{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
-@media(max-width:740px){.walletHero3{grid-template-columns:minmax(0,1fr)}}
+.walletGate{max-width:460px;margin:28px auto;padding:28px;gap:18px}
+.walletHero{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:8px 0 22px;border-bottom:1px solid var(--line)}
+.walletHero .big{font-size:clamp(32px,4.5vw,44px);font-weight:700;letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:10px}
+.walletHero .big small{font-size:16px;font-weight:600;color:var(--muted);letter-spacing:0}
+.walletStrip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.walletTile{padding:16px 20px;border-radius:14px;border:1px solid var(--line);background:var(--paper);display:flex;align-items:center;justify-content:space-between;gap:14px}
+.walletTile .big{font-size:20px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:4px}
+.walletTile .sub{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
+@media(max-width:740px){.walletStrip{grid-template-columns:minmax(0,1fr)}}
 @keyframes cctpIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes cctpPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
 @keyframes cctpSlide{0%{background-position:200% 0}100%{background-position:-200% 0}}
@@ -3448,13 +3450,13 @@ function walletPage(){
  <div class="between walletHead">
  <div class="identity"><span class="avatar">${icon('wallet')}</span><div><h1>Wallet</h1><div id="address" class="row"></div></div></div>
  <div class="row"><button class="ghost" id="masterOpen">${icon('key')}Viewing Key</button><button class="ghost" id="lockBtn">Lock</button></div></div>
- <div class="walletHero3">
-  <section class="walletStat"><span class="sub">Available</span><div class="big"><span id="balance">—</span> <small style="font-size:15px;color:var(--muted)">USDC</small></div>
-   <div class="walletBar"><button class="primary" data-op="send">${icon('send')}Send</button><button id="receive">${icon('receive')}Receive</button><button data-op="bridge">${icon('bridge')}Bridge</button></div></section>
-  <section class="walletStat"><div class="between"><span class="sub">Staked</span><strong class="tag ok" id="stakeHint">0% APY</strong></div><div class="big" id="stake">—</div>
-   <div class="walletBar"><button data-op="stake">${icon('stake')}Stake / Unbond</button></div></section>
-  <section class="walletStat"><span class="sub">Claimable Rewards</span><div class="big" id="rewards">—</div>
-   <div class="walletBar"><button id="claim">${icon('claim')}Claim</button></div></section>
+ <div class="walletHero">
+  <div><small class="muted">Available Balance</small><div class="big"><span id="balance">—</span><small>USDC</small></div></div>
+  <div class="row"><button class="primary" data-op="send">${icon('send')}Send</button><button id="receive">${icon('receive')}Receive</button><button data-op="bridge">${icon('bridge')}Bridge</button></div>
+ </div>
+ <div class="walletStrip">
+  <section class="walletTile"><div><div class="sub"><span>Staked</span><strong class="tag ok" id="stakeHint">0% APY</strong></div><div class="big" id="stake">—</div></div><button data-op="stake">${icon('stake')}Stake</button></section>
+  <section class="walletTile"><div><div class="sub"><span>Claimable Rewards</span></div><div class="big" id="rewards">—</div></div><button id="claim">${icon('claim')}Claim</button></section>
  </div>
  <section class="walletHistory"><div class="between"><h2>Transaction History</h2>
  <select id="filterHistory" aria-label="Filter operations"><option value="">All Operations</option>${Object.entries(kinds).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></div>
