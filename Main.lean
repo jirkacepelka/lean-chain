@@ -92,7 +92,8 @@ def mkDeterministicGenesis (keys : DevKeys) : ConsensusState × EncryptedNote ×
     commitment := computeNoteCommitment keys.bobVk.publicKey 50_000_000 "GENESIS_USDC_BOB".toUTF8
     ciphertext := "GENESIS_USDC_NOTE_BOB".toUTF8
   }
-  let genesis := mkGenesisState #[aliceGenNote, bobGenNote] 150_000_000
+  -- Strict 1:1 Arbitrum Escrow-backed USDC: genesis starts at 0 USDC until real deposits arrive from Arbitrum!
+  let genesis := mkGenesisState #[] 0
   (mkConsensusState cfg vs genesis, aliceGenNote, bobGenNote)
 
 /-- Parse `LEANCHAIN_PEERS` (comma-separated `ip:port` list). -/
@@ -398,16 +399,11 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
   let mut exitCode : UInt32 := 0
 
   if let some snap ← loadPersistedState statePath then
-    -- Keep single-node 1/1 PoA validatorSet (`cs0.validatorSet`) and ensure micro-USDC privateSupply headroom on migration
-    let migratedSoft :=
-      if snap.softState.privateSupply < 10_000_000 then
-        { snap.softState with privateSupply := 150_000_000 }
-      else
-        snap.softState
+    -- Keep single-node 1/1 PoA validatorSet (`cs0.validatorSet`) cleanly across upgrades
     cs := {
       cs0 with
       validatorSet := cs0.validatorSet,
-      softState := migratedSoft,
+      softState := snap.softState,
       finalizedState := snap.finalizedState,
       finalizedHeight := snap.finalizedHeight
     }
@@ -734,6 +730,8 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
       | ["L3_DEPOSIT", depIdStr, amtStr] =>
         match depIdStr.toNat?, amtStr.toNat? with
         | some depId, some amtNat =>
+          -- Strict 1:1 Escrow-backed mint: credit `amtNat` micro-USDC from Arbitrum Escrow into Black-Box `privateSupply`!
+          let fundedSoft := { cs.softState with privateSupply := UInt64.ofNat (cs.softState.privateSupply.toNat + amtNat) }
           let (outNote, _) ← mkEncryptedNote keys.bobVk.publicKey (UInt64.ofNat amtNat) s!"Arbitrum L3 USDC Deposit #{depId}"
           let nf := blake2bHash (Crypto.pushUInt64LE "L3_USDC_DEP_V1".toUTF8 (UInt64.ofNat depId))
           let u : PrivateTransferData := {
@@ -747,7 +745,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
             | some kp => kp.secretKey
             | none => keys.valKps[0]!.secretKey
           let nowNanos ← IO.monoNanosNow
-          match ← produceAndApplyStatelessIO cs.config cs.validatorSet cs.softState #[tx] (UInt64.ofNat (nowNanos / 1_000_000_000)) leaderSk 4 archiveFd true with
+          match ← produceAndApplyStatelessIO cs.config cs.validatorSet fundedSoft #[tx] (UInt64.ofNat (nowNanos / 1_000_000_000)) leaderSk 4 archiveFd true with
           | .error e => pure s!"ERR {repr e}"
           | .ok (blk, nextSoft) =>
             cs := { cs with softState := nextSoft }

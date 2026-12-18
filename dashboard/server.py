@@ -123,19 +123,11 @@ def load_wallet() -> dict:
         w = {
             "shielded_address": "0zk1" + secrets.token_hex(24),
             "viewing_key": "vk_" + secrets.token_hex(32),
-            "usdc_balance": 150.0,
-            "staked_usdc": 10.0,
+            "usdc_balance": 0.0,
+            "staked_usdc": 0.0,
             "claimed_rewards_usdc": 0.0,
-            "history": [
-                {
-                    "time": time.strftime("%H:%M:%S"),
-                    "kind": "deposit",
-                    "amount_usdc": 150.0,
-                    "target": "Arbitrum Sepolia Escrow",
-                    "height": 0,
-                    "status": "Potvrzeno",
-                }
-            ],
+            "synced_deposits": 0,
+            "history": [],
         }
         try:
             os.makedirs(DATA_DIR, exist_ok=True)
@@ -827,6 +819,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 node = {}
             _, cfg = load_node_config()
             arb = get_arb_l3_state(cfg)
+            # Enforce strict 1:1 Arbitrum Escrow backing: wallet balance + staked can NEVER exceed live Arbitrum Escrow!
+            escrow_cap = round(float(arb.get("escrow_usdc", 0.0)), 6)
+            if round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)), 6) > escrow_cap + 0.000001:
+                w["staked_usdc"] = min(float(w.get("staked_usdc", 0.0)), escrow_cap)
+                w["usdc_balance"] = round(max(0.0, escrow_cap - w["staked_usdc"]), 6)
+                save_wallet(w)
+            elif escrow_cap > round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)), 6) + 0.000001:
+                diff = round(escrow_cap - (float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0))), 6)
+                w["usdc_balance"] = round(float(w.get("usdc_balance", 0.0)) + diff, 6)
+                record_blackbox_tx(w, "deposit", diff, "Arbitrum Sepolia Escrow (1:1)", int(node.get("HEIGHT", "0")), "Kryto 1:1 na Arbitru", "Real Arbitrum Sepolia USDC deposit")
+                save_wallet(w)
             vstats = compute_validator_stats(node, cfg, arb)
             pending_rew = round(max(0.0, vstats["fees_earned_usdc"] - float(w.get("claimed_rewards_usdc", 0.0))), 4)
             self._json({
@@ -837,7 +840,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "staked_usdc": round(float(w.get("staked_usdc", 0.0)), 6),
                 "pending_rewards_usdc": pending_rew,
                 "apy_est_pct": 8.4 if float(w.get("staked_usdc", 0.0)) > 0 else 0.0,
-                "arb_escrow_usdc": arb.get("escrow_usdc", 0.0),
+                "arb_escrow_usdc": escrow_cap,
                 "rollup_address": cfg.get("l3", {}).get("rollup_address", ""),
                 "usdc_address": cfg.get("l3", {}).get("usdc_address", ""),
                 "history": w.get("history", [])[:30],

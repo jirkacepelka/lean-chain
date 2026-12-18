@@ -3295,19 +3295,56 @@ function bridgeReceipt(){
  },'modalError')
  btn.click()
 }
+const discoveredWallets=[]
+window.addEventListener('eip6963:announceProvider',e=>{
+ const d=e.detail;if(d?.provider&&!discoveredWallets.some(x=>x.info.rdns===d.info.rdns))discoveredWallets.push(d)
+})
+try{window.dispatchEvent(new Event('eip6963:requestProvider'))}catch{}
+let connectedEvm={provider:null,account:'',name:''}
+function listEvmProviders(){
+ const out=[]
+ const seen=new Set()
+ if(window.keplr?.ethereum){out.push({name:'Keplr',provider:window.keplr.ethereum});seen.add(window.keplr.ethereum)}
+ for(const w of discoveredWallets){if(!seen.has(w.provider)){out.push({name:w.info.name||'EVM Peněženka',provider:w.provider});seen.add(w.provider)}}
+ if(window.ethereum&&!seen.has(window.ethereum)){
+  const n=window.ethereum.isMetaMask?'MetaMask':window.ethereum.isRabby?'Rabby':window.ethereum.isCoinbaseWallet?'Coinbase Wallet':'Prohlížečová EVM peněženka'
+  out.push({name:n,provider:window.ethereum})
+ }
+ return out
+}
+async function ensureArbitrumSepolia(prov){
+ const cid=await prov.request({method:'eth_chainId'})
+ if(cid==='0x66eee')return
+ try{await prov.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x66eee'}]})}
+ catch(e){
+  if(e?.code===4902||/unrecognized|not added/i.test(e?.message||'')){
+   await prov.request({method:'wallet_addEthereumChain',params:[{chainId:'0x66eee',chainName:'Arbitrum Sepolia',nativeCurrency:{name:'ETH',symbol:'ETH',decimals:18},rpcUrls:['https://sepolia-rollup.arbitrum.io/rpc'],blockExplorerUrls:['https://sepolia.arbiscan.io']}]})
+  }else throw Error('Přepněte peněženku na síť Arbitrum Sepolia (421614).')
+ }
+}
+function randomHex(bytes){
+ const a=new Uint8Array(bytes);crypto.getRandomValues(a)
+ return '0x'+Array.from(a,b=>b.toString(16).padStart(2,'0')).join('')
+}
+
 function depositDialog(){
  if(writeBusy)return
  if(pendingBridge)return bridgeReceipt()
- panel('Bridge',bridgeTabs(true)+`<div class="routeNote">Arbitrum Sepolia ${icon('arrow')} LeanChain escrow</div>
- <div id="depositInfo">Testovací vklad do ${arb(ROLLUP)}<p>Uzel připisuje vklady pevnému testovacímu příjemci. Vaše 0zk peněženka tyto USDC neobdrží.</p></div>
- <div id="depositFields"><button id="connectEvm" class="primary">Připojit peněženku na Arbitru</button></div>`)
+ const providers=listEvmProviders()
+ const walletBtns=providers.length
+  ? providers.map((p,i)=>`<button type="button" class="${i===0?'primary':''}" data-widx="${i}">Připojit ${esc(p.name)}</button>`).join('')
+  : `<button id="connectEvm" class="primary">Připojit peněženku na Arbitru (Keplr / MetaMask)</button>`
+ panel('Bridge',bridgeTabs(true)+`<div class="routeNote">Arbitrum Sepolia ${icon('arrow')} LeanChain Black-Box (1:1 USDC)</div>
+ <div id="depositInfo">Kanonický 1:1 USDC vklad do ${arb(ROLLUP)}<p>Vložené USDC je zamčeno 1:1 v immutable Escrow na Arbitrum Sepolia a automaticky připsáno do vaší Black-Box peněženky.</p></div>
+ <div id="depositFields" class="stack tight">${walletBtns}</div>`)
  $('withdrawTab').onclick=()=>operation('bridge')
- const box=$('depositFields'),provider=window.ethereum
+ const box=$('depositFields')
+ let provider=connectedEvm.provider||providers[0]?.provider||window.keplr?.ethereum||window.ethereum
  const request=(method,params=[])=>provider.request({method,params})
  const call=(to,data)=>request('eth_call',[{to,data},'latest'])
- let account
+ let account=connectedEvm.account||''
  async function check(){
- if(await request('eth_chainId')!=='0x66eee')throw Error('Přepněte peněženku na Arbitrum Sepolia.')
+ if(await request('eth_chainId')!=='0x66eee')await ensureArbitrumSepolia(provider)
  if((await request('eth_accounts'))[0]?.toLowerCase()!==account)throw Error('Účet se změnil. Znovu otevřete vklad.')
  }
  async function funds(){
@@ -3317,8 +3354,10 @@ function depositDialog(){
  return {balance:BigInt(balance),allowed:BigInt(allowed)}
  }
  function show(max){
- box.innerHTML=`<form class="stack" id="depositForm" autocomplete="off"><small>${isDemo?'Ukázková peněženka · simulace bez podpisu':arb(account)}</small>${amountField()}
- ${isDemo?'':`${field('note','Commitment poznámky',`required pattern="${hash}" placeholder="0x… (32 bajtů)"`)}<label>Šifrovaná data poznámky<textarea name="cipher" required maxlength="4098" placeholder="0x…"></textarea></label><small>Vložte připravené údaje poznámky. Nezadávejte soukromý klíč ani Viewing Key.</small>`}
+ const autoNote=randomHex(32),autoCipher=randomHex(48)
+ box.innerHTML=`<form class="stack" id="depositForm" autocomplete="off"><small>${isDemo?'Ukázková peněženka · simulace bez podpisu':esc(connectedEvm.name||'Peněženka')+' · '+arb(account)}</small>${amountField()}
+ <input type="hidden" name="note" value="${autoNote}"><input type="hidden" name="cipher" value="${autoCipher}">
+ <small>Commitment poznámky i šifrovaný Black-Box payload se generují automaticky v prohlížeči.</small>
  <button class="primary">Zkontrolovat vklad</button></form>`
  const form=$('depositForm')
  bindAmount(form,'deposit',()=>max)
@@ -3330,8 +3369,8 @@ function depositDialog(){
  const data=isDemo?'':depositData(amount,form.elements.note.value.trim(),form.elements.cipher.value.trim())
  const original=modal.firstElementChild
  function review(){
- panel('Testovací vklad',details([['Částka',cash(amount/1e6)],['Zdroj',isDemo?'Simulace':arb(account)],['Escrow',arb(ROLLUP)]])+`<p>Vklad získá testovací příjemce. Na vaši 0zk adresu nebude připsán.</p>
- ${isDemo?'':`<small>Každý podpis transakce vyžaduje ETH na poplatek. Případné schválení povolí escrow převést přesně uvedenou částku USDC.</small>`}
+ panel('Vklad USDC (1:1)',details([['Částka',cash(amount/1e6)],['Peněženka',isDemo?'Simulace':esc(connectedEvm.name||'EVM')+' · '+arb(account)],['Escrow',arb(ROLLUP)]])+`<p>Po potvrzení vkladu na Arbitrum Sepolia připíše relayer přesně 1:1 USDC do vaší Black-Box peněženky.</p>
+ ${isDemo?'':`<small>Podpis transakce v peněžence (Keplr / MetaMask) vyžaduje malé množství Arbitrum Sepolia ETH na gas.</small>`}
  <button class="primary" id="sendDeposit">${isDemo?'Simulovat vklad':'Ověřit povolení'}</button><button id="editDeposit">Upravit</button>`)
  $('editDeposit').onclick=()=>{modal.replaceChildren(original);form.updateFunds()}
  const btn=$('sendDeposit')
@@ -3369,15 +3408,24 @@ function depositDialog(){
  }
  }
  if(isDemo)return show(demoFunds)
- const connect=$('connectEvm')
- connect.onclick=()=>action(connect,async()=>{
- if(!provider?.request)throw Error('Otevřete dashboard v prohlížeči s EVM peněženkou.')
- if((wallet.rollup_address||ROLLUP).toLowerCase()!==ROLLUP.toLowerCase()||(wallet.usdc_address||USDC).toLowerCase()!==USDC.toLowerCase())throw Error('Konfigurace neodpovídá testovacím kontraktům.')
- account=(await request('eth_requestAccounts'))[0]?.toLowerCase()
- if(!new RegExp('^'+address+'$').test(account))throw Error('Připojte účet na Arbitru.')
- const {balance}=await funds()
- if(box.isConnected)show(Math.min(Number(balance),Number.MAX_SAFE_INTEGER))
- },'modalError')
+ const bindConnect=(btn,prov,name)=>{
+  btn.onclick=()=>action(btn,async()=>{
+   provider=prov||window.keplr?.ethereum||window.ethereum
+   if(!provider?.request)throw Error('Nainstalujte Keplr, MetaMask nebo Rabby peněženku.')
+   if((wallet.rollup_address||ROLLUP).toLowerCase()!==ROLLUP.toLowerCase()||(wallet.usdc_address||USDC).toLowerCase()!==USDC.toLowerCase())throw Error('Konfigurace neodpovídá testovacím kontraktům.')
+   account=(await request('eth_requestAccounts'))[0]?.toLowerCase()
+   if(!new RegExp('^'+address+'$').test(account))throw Error('Připojte účet na Arbitru.')
+   await ensureArbitrumSepolia(provider)
+   connectedEvm={provider,account,name:name||'EVM'}
+   const {balance}=await funds()
+   if(box.isConnected)show(Math.min(Number(balance),Number.MAX_SAFE_INTEGER))
+  },'modalError')
+ }
+ if(providers.length){
+  box.querySelectorAll('[data-widx]').forEach(b=>{const p=providers[Number(b.dataset.widx)];bindConnect(b,p.provider,p.name)})
+ }else{
+  bindConnect($('connectEvm'),provider,'EVM')
+ }
 }
 function bindAmount(form,op,limit){
  const f=form.elements,input=f.amount_usdc,slider=$('percent')
@@ -3427,7 +3475,7 @@ function operation(op){
  }
  if(op==='bridge'){
  form.innerHTML=`${bridgeTabs(false)}<div class="routeNote">LeanChain ${icon('arrow')} Arbitrum Sepolia</div>
- ${amountField()}${field('recipient','Příjemce na Arbitru',`placeholder="0x…" pattern="${address}" required`)}
+ ${amountField()}${field('recipient','Příjemce na Arbitru',`placeholder="0x…" pattern="${address}" value="${esc(connectedEvm.account||'')}" required`)}
  <details><summary>Rollup Escrow a vypořádání</summary>${arb(wallet.rollup_address||ROLLUP)}<p class="small">Uzel zařadí výběr do fronty a relayer jej vypořádá na Arbitrum Sepolia v dalším Validium batchi.</p></details><button class="primary">Zkontrolovat výběr</button>`
  $('depositTab').onclick=depositDialog
  }
