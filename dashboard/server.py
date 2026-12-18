@@ -690,6 +690,40 @@ def release_watcher_loop():
         time.sleep(300)
 
 
+def follower_watchdog_loop():
+    """Auto-heal follower/validator nodes if a peer restarts and prunes its in-memory ring buffer."""
+    stale_ticks = 0
+    while True:
+        time.sleep(5)
+        try:
+            configured, cfg = load_node_config()
+            if not configured or is_light_client_mode(cfg) or not peer_http_urls(cfg):
+                stale_ticks = 0
+                continue
+            local_st = parse_kv(tcp_rpc("STATUS"))
+            if not local_st.get("ok") or int(local_st.get("BLOCK_TIME_MS", "0")) > 0:
+                stale_ticks = 0
+                continue
+            local_h = int(local_st.get("HEIGHT", "0"))
+            pj = fetch_peer_json(cfg, "/api/status") or {}
+            peer_h = int((pj.get("node") or {}).get("HEIGHT", "0"))
+            if peer_h > local_h + 60:
+                stale_ticks += 1
+                if stale_ticks >= 2:
+                    res = trustless_sync_snapshot(cfg)
+                    if res.get("ok"):
+                        add_event(f"AUTO-HEAL: Peer přeskočil ring-buffer -> trustless resync na #{res['height']}")
+                        try:
+                            tcp_rpc("SHUTDOWN")
+                        except Exception:
+                            pass
+                    stale_ticks = 0
+            else:
+                stale_ticks = 0
+        except Exception:
+            pass
+
+
 def tcp_rpc(cmd: str) -> str:
     data = cmd.encode("utf-8")
     with socket.create_connection((NODE_HOST, NODE_PORT), timeout=3.0) as s:
@@ -1824,6 +1858,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=release_watcher_loop, daemon=True).start()
+    threading.Thread(target=follower_watchdog_loop, daemon=True).start()
     add_event(f"Dashboard started on :{WEB_PORT} -> node {NODE_HOST}:{NODE_PORT} (watching {GITHUB_REPO})")
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", WEB_PORT), Handler)
     srv.serve_forever()
