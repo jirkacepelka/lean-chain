@@ -456,7 +456,7 @@ header .wrap.bar{max-width:none;width:100%;padding-inline:clamp(16px,2vw,32px)}
 </div></header>
 <main class="wrap">
 <div class="between title"><div><h1 id="title"></h1><p id="subtitle"></p></div><div class="row"><span class="tag">PoA 1/1</span><span id="live" class="tag">Připojuji…</span></div></div>
-<div class="tabs" id="tabs" hidden><a href="#explorer">Přehled</a><a href="#explorer/blocks">Bloky</a><a href="#explorer/txs">Transakce</a><a href="#explorer/mempool">Mempool</a><a href="#explorer/nodes">Uzly</a></div>
+<div class="tabs" id="tabs" hidden><a href="#explorer">Přehled</a><a href="#explorer/blocks">Bloky</a><a href="#explorer/txs">Transakce</a><a href="#explorer/mempool">Mempool</a><a href="#explorer/settlements">Vypořádání</a><a href="#explorer/nodes">Uzly</a></div>
 <div id="alert" role="status" class="notice error"></div><div id="upgrade"></div>
 <div id="view" class="stack"></div>
 </main>
@@ -3147,6 +3147,27 @@ function drawPool(m){
  set('remainingHint',l.enabled?'Každých '+num(l.settle_every_blocks)+' bloků · ≈ '+num(l.blocks_until_settle*m.block_time_ms/1000)+' s':'Vypořádání L3 není aktivní')
  html('queueRows',queue.map(h=>`<tr><td>${esc(h.time)}</td><td>${num(h.amount_usdc,2)}</td>${[h.recipient,h.target,h.nullifier].map(x=>`<td><code title="${esc(x)}">${esc(short(x))}</code>${x?copyBtn(x):''}</td>`).join('')}<td>${height(h.height)}</td></tr>`).join('')||empty('Žádné výběry ve frontě.'))
 }
+function settlements(){
+ view.innerHTML=`<div class="kpis">${kpi('sOnchain','Vypořádaná výška','Arbitrum Sepolia',true)}${kpi('sEscrow','Escrow TVL','1:1 krytí USDC')}${kpi('sCadence','Kadence dávek','')}${kpi('sCount','Historie dávek','Validium batches')}</div>
+ <section class="card stack"><div class="between"><h2>Historie vypořádání na Arbitrum Sepolia</h2><span id="sRollupLink"></span></div>
+ <div class="scroll"><table><thead><tr><th>Výška L3</th><th>Arbitrum blok</th><th>State Root</th><th>Commitment Root</th><th>Transakce</th></tr></thead><tbody id="settlementRows"></tbody></table></div></section>`
+}
+function drawSettlements(s){
+ set('sOnchain',height(s.onchain_height))
+ set('sEscrow',cash(s.escrow_usdc||0))
+ set('sCadence','Každých '+num(s.settle_every_blocks||200)+' bloků')
+ set('sCadenceHint','Lokální výška '+height(s.local_height))
+ const list=s.settlements||[]
+ set('sCount',num(list.length))
+ if(s.rollup_address)html('sRollupLink',arb(s.rollup_address))
+ html('settlementRows',list.map(b=>`<tr>
+  <td><strong>${height(b.l3_height)}</strong>${b.blocks_covered?` <small class="muted">(+${num(b.blocks_covered)})</small>`:''}</td>
+  <td class="mono">${num(b.arb_block||0)}</td>
+  <td><code title="${esc(b.state_root)}">${esc(short(b.state_root))}</code>${b.state_root?copyBtn(b.state_root):''}</td>
+  <td><code title="${esc(b.commitment_root)}">${esc(short(b.commitment_root))}</code>${b.commitment_root?copyBtn(b.commitment_root):''}</td>
+  <td>${b.tx_hash?`<a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${esc(b.tx_hash)}">${esc(short(b.tx_hash))} ↗</a>`:'—'}</td>
+ </tr>`).join('')||empty('Čekám na první vypořádanou dávku z relayeru…'))
+}
 
 // Peněženka
 const kinds={claim:'Vyzvednutí odměn',stake:'Vklad bondu',unstake:'Uvolnění bondu',send:'Soukromý převod',withdraw_hook:'Výběr na Arbitrum',deposit:'Vklad'}
@@ -3183,12 +3204,63 @@ Object.assign(paths,{
  claim:'M3 7h18v5H3zM5 12v9h14v-9M12 7v14M12 7C1 7 7-3 12 7c5-10 11 0 0 0',
  deposit:'M5 5l14 14m0-12v12H7',unstake:'M12 20V4m-6 6 6-6 6 6'
 })
+let keplrBox=null
+try{const s=sessionStorage.getItem('lc_keplr_box');if(s)keplrBox=JSON.parse(s)}catch{}
+async function sha256Hex(str){
+ const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(str))
+ return Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,'0')).join('')
+}
+function activeShielded(){return keplrBox?.shielded_address||wallet?.shielded_address||''}
+function activeViewingKey(){return keplrBox?.viewing_key||wallet?.viewing_key||''}
+async function connectKeplrBlackBox(btn){
+ const providers=listEvmProviders()
+ const chosen=providers[0]
+ const prov=chosen?.provider||window.keplr?.ethereum||window.ethereum
+ if(!prov?.request)throw Error('Nainstalujte Keplr, MetaMask nebo Rabby peněženku.')
+ const acc=(await prov.request({method:'eth_requestAccounts'}))[0]?.toLowerCase()
+ if(!acc)throw Error('Nebyl vybrán žádný účet.')
+ connectedEvm={provider:prov,account:acc,name:chosen?.name||'Keplr'}
+ const msg=`LeanChain L3 Black-Box Key Derivation v1\nAddress: ${acc}`
+ const sig=await prov.request({method:'personal_sign',params:[msg,acc]})
+ const seed=await sha256Hex('leanchain-0zk:'+sig)
+ const vk=await sha256Hex('leanchain-vk:'+sig)
+ keplrBox={evm:acc,name:connectedEvm.name,shielded_address:'0zk1'+seed.slice(0,48),viewing_key:'vk_'+vk.slice(0,40)}
+ try{sessionStorage.setItem('lc_keplr_box',JSON.stringify(keplrBox))}catch{}
+ toast(`${connectedEvm.name} Black-Box peněženka odemčena`)
+ refreshWallet()
+}
+function disconnectKeplrBlackBox(){
+ keplrBox=null
+ try{sessionStorage.removeItem('lc_keplr_box')}catch{}
+ toast('Přepnuto na lokální peněženku uzlu')
+ refreshWallet()
+}
+function encodeReceiveMessage(msgHex,attHex){
+ const m=msgHex.replace(/^0x/i,''),a=attHex.replace(/^0x/i,'')
+ const mPad=m.padEnd(Math.ceil(m.length/64)*64,'0')
+ const aPad=a.padEnd(Math.ceil(a.length/64)*64,'0')
+ const off1=64,off2=64+32+mPad.length/2
+ return '0x57ecfd28'+bridgeWord(off1)+bridgeWord(off2)+bridgeWord(m.length/2)+mPad+bridgeWord(a.length/2)+aPad
+}
+async function claimCctpWithdraw(w,btn){
+ const c=BRIDGE_CHAINS[w.dest_chain]
+ if(!c)throw Error('Neznámá cílová síť.')
+ const prov=connectedEvm.provider||listEvmProviders()[0]?.provider||window.keplr?.ethereum||window.ethereum
+ if(!prov?.request)throw Error('Připojte Keplr nebo MetaMask.')
+ const acc=(await prov.request({method:'eth_requestAccounts'}))[0]?.toLowerCase()
+ await ensureChain(prov,c)
+ const data=encodeReceiveMessage(w.cctp_message,w.cctp_attestation)
+ const tx=await prov.request({method:'eth_sendTransaction',params:[{from:acc,to:w.message_transmitter||CCTP_MT_V2,data}]})
+ await api('l3/cctp/claimed',{nullifier:w.nullifier,dest_tx:tx})
+ toast('USDC vyzvednuto na '+c.name)
+ refreshWallet()
+}
 function walletPage(){
  view.innerHTML=`<div class="notice error" id="walletIssue"></div>
  <div id="walletBody" hidden>
  <div class="between walletHead">
  <div class="identity"><span class="avatar">${icon('wallet')}</span><div><h1>Peněženka</h1><div id="address" class="row"></div></div></div>
- <button class="ghost" id="masterOpen">${icon('key')}Viewing Key</button></div>
+ <div class="row"><button class="ghost" id="keplrBtn">${icon('wallet')}Připojit Keplr</button><button class="ghost" id="masterOpen">${icon('key')}Viewing Key</button></div></div>
  <div class="walletMain">
  <section><div class="moneyLabel">Dostupný zůstatek</div><div class="balanceLine"><b id="balance">—</b><span>USDC</span></div>
  <div class="walletActions">
@@ -3197,15 +3269,20 @@ function walletPage(){
  <div class="between"><div><span class="moneyLabel">Stakováno</span><strong class="apy" id="stakeHint"></strong><b id="stake"></b></div><button data-op="stake">${icon('stake')}Staking</button></div>
  <div class="between"><div><span class="moneyLabel">Nevyzvednuté odměny</span><b id="rewards"></b></div><button id="claim">${icon('claim')}Vyzvednout</button></div>
  </section></div>
+ <section class="card stack" id="cctpBox" hidden><h2>Cross-Chain převody (Circle CCTP)</h2><div id="cctpRows" class="stack tight"></div></section>
  <section class="walletHistory"><div class="between"><h2>Historie transakcí</h2>
  <select id="filterHistory" aria-label="Typ transakce"><option value="">Všechny operace</option>${Object.entries(kinds).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></div>
  <div class="scroll"><table><thead><tr><th>Operace</th><th class="wide">Cíl</th><th class="wide">Blok</th><th class="statusCol">Stav</th><th>Částka v USDC</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
  </div><div id="loadingWallet">Načítám peněženku…</div>`
  $('filterHistory').onchange=renderHistory
  $('receive').onclick=receiveFunds
+ $('keplrBtn').onclick=e=>{
+  if(keplrBox)return disconnectKeplrBlackBox()
+  action(e.currentTarget,()=>connectKeplrBlackBox(e.currentTarget),'walletIssue')
+ }
  $('masterOpen').onclick=()=>{
- panel('Hlavní Viewing Key',`<p>Klíč umožňuje číst soukromé údaje všech transakcí této peněženky.</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>Pro sdílení jediné platby použijte klíč v detailu konkrétní transakce v historii.</span></div>`)
- $('master').value=wallet.viewing_key
+ panel('Hlavní Viewing Key',`<p>${keplrBox?'Klíč deterministicky odvozený z podpisu vaší '+esc(keplrBox.name)+' peněženky (uložen jen v prohlížeči).':'Klíč umožňuje číst soukromé údaje všech transakcí této peněženky.'}</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>Pro sdílení jediné platby použijte klíč v detailu konkrétní transakce v historii.</span></div>`)
+ $('master').value=activeViewingKey()
  }
  view.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>operation(b.dataset.op))
  $('claim').onclick=e=>action(e.currentTarget,async()=>{
@@ -3216,7 +3293,7 @@ function walletPage(){
  },'walletIssue')
 }
 function receiveFunds(){
- const addr=wallet.shielded_address
+ const addr=activeShielded()
  const qr=qrcode(0,'M')
  qr.addData(addr,'Byte');qr.make()
  const size=qr.getModuleCount()
@@ -3252,9 +3329,16 @@ async function refreshWallet(){
  set('balance',num(w.usdc_balance,2));set('stake',cash(w.staked_usdc));set('rewards',cash(w.pending_rewards_usdc))
  set('stakeHint',num(w.apy_est_pct)+' % APY')
  $('claim').disabled=!(w.pending_rewards_usdc>0)||writeBusy
- $('masterOpen').disabled=!w.viewing_key
- $('receive').disabled=!w.shielded_address
- html('address',`<span class="mono" title="${esc(w.shielded_address)}">${esc(short(w.shielded_address))}</span>${copyBtn(w.shielded_address)}`)
+ $('masterOpen').disabled=!activeViewingKey()
+ $('receive').disabled=!activeShielded()
+ const sh=activeShielded()
+ if($('keplrBtn'))$('keplrBtn').innerHTML=keplrBox?`${icon('wallet')}${esc(keplrBox.name)} · ${esc(short(keplrBox.evm))} (Odpojit)`:`${icon('wallet')}Připojit Keplr`
+ html('address',`<span class="mono" title="${esc(sh)}">${esc(short(sh))}</span>${copyBtn(sh)}${keplrBox?' <span class="tag ok">Keplr Black-Box</span>':''}`)
+ const activeDeps=(w.cctp_deposits||[]).filter(d=>d.status!=='completed')
+ const activeWds=(w.cctp_withdrawals||[]).filter(x=>x.dest_chain&&x.dest_chain!=='arbitrum-sepolia'&&x.cctp_status!=='completed')
+ const cctpItems=[...activeDeps.map(d=>`<div class="between"><span><strong>Vklad ${cash(d.amount_usdc)}</strong> · ${esc(BRIDGE_CHAINS[d.source_chain]?.name||d.source_chain)}</span><span class="tag">${d.status==='attesting'?'Čeká na Circle atestaci':'Zpracovává se'}</span></div>`),
+  ...activeWds.map((x,i)=>`<div class="between"><span><strong>Výběr ${cash(x.amount_usdc)}</strong> → ${esc(BRIDGE_CHAINS[x.dest_chain]?.name||x.dest_chain)}</span>${x.cctp_status==='ready_to_claim'?`<button class="primary tiny" data-claim-cctp="${i}">Vyzvednout USDC</button>`:`<span class="tag">${x.cctp_status==='attesting'?'Circle atestace…':'Ve frontě'}</span>`}</div>`)]
+ if($('cctpBox')){$('cctpBox').hidden=!cctpItems.length;html('cctpRows',cctpItems.join(''));$('cctpRows').querySelectorAll('[data-claim-cctp]').forEach(b=>{const wd=activeWds[Number(b.dataset.claimCctp)];b.onclick=()=>action(b,()=>claimCctpWithdraw(wd,b),'walletIssue')})}
  renderHistory()
  if($('operation'))$('operation').updateFunds()
  }catch(e){if(g===generation&&id===walletRequest){set('walletIssue',e.message);$('loadingWallet').hidden=true;$('walletBody').hidden=true}}
@@ -3312,15 +3396,27 @@ function listEvmProviders(){
  }
  return out
 }
-async function ensureArbitrumSepolia(prov){
+const CCTP_TM_V2='0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'
+const CCTP_MT_V2='0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275'
+const BRIDGE_CHAINS={
+ 'arbitrum-sepolia':{id:'arbitrum-sepolia',name:'Arbitrum Sepolia',chainIdHex:'0x66eee',chainId:421614,domain:3,usdc:'0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d',rpc:'https://sepolia-rollup.arbitrum.io/rpc',explorer:'https://sepolia.arbiscan.io',direct:true},
+ 'ethereum-sepolia':{id:'ethereum-sepolia',name:'Ethereum Sepolia (L1)',chainIdHex:'0xaa36a7',chainId:11155111,domain:0,usdc:'0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',rpc:'https://ethereum-sepolia-rpc.publicnode.com',explorer:'https://sepolia.etherscan.io',direct:false},
+ 'optimism-sepolia':{id:'optimism-sepolia',name:'Optimism Sepolia',chainIdHex:'0xaa37dc',chainId:11155420,domain:2,usdc:'0x5fd84259d66Cd46123540766Be93DFE6D43130D7',rpc:'https://sepolia.optimism.io',explorer:'https://sepolia-optimism.etherscan.io',direct:false},
+ 'base-sepolia':{id:'base-sepolia',name:'Base Sepolia',chainIdHex:'0x14a34',chainId:84532,domain:6,usdc:'0x036CbD53842c5426634e7929541eC2318f3dCF7e',rpc:'https://sepolia.base.org',explorer:'https://sepolia.basescan.org',direct:false}
+}
+async function ensureChain(prov,c){
  const cid=await prov.request({method:'eth_chainId'})
- if(cid==='0x66eee')return
- try{await prov.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x66eee'}]})}
+ if(cid?.toLowerCase()===c.chainIdHex.toLowerCase())return
+ try{await prov.request({method:'wallet_switchEthereumChain',params:[{chainId:c.chainIdHex}]})}
  catch(e){
   if(e?.code===4902||/unrecognized|not added/i.test(e?.message||'')){
-   await prov.request({method:'wallet_addEthereumChain',params:[{chainId:'0x66eee',chainName:'Arbitrum Sepolia',nativeCurrency:{name:'ETH',symbol:'ETH',decimals:18},rpcUrls:['https://sepolia-rollup.arbitrum.io/rpc'],blockExplorerUrls:['https://sepolia.arbiscan.io']}]})
-  }else throw Error('Přepněte peněženku na síť Arbitrum Sepolia (421614).')
+   await prov.request({method:'wallet_addEthereumChain',params:[{chainId:c.chainIdHex,chainName:c.name,nativeCurrency:{name:'ETH',symbol:'ETH',decimals:18},rpcUrls:[c.rpc],blockExplorerUrls:[c.explorer]}]})
+  }else throw Error(`Přepněte peněženku na síť ${c.name} (${c.chainId}).`)
  }
+}
+function cctpBurnData(amount,destDomain,mintRecipient,burnToken){
+ const maxFee=BigInt(amount)/1000n>1000n?BigInt(amount)/1000n:1000n
+ return '0x8e0250ee'+bridgeWord(amount)+bridgeWord(destDomain)+bridgeWord(mintRecipient)+bridgeWord(burnToken)+bridgeWord(0)+bridgeWord(maxFee)+bridgeWord(1000)
 }
 function randomHex(bytes){
  const a=new Uint8Array(bytes);crypto.getRandomValues(a)
@@ -3331,91 +3427,87 @@ function depositDialog(){
  if(writeBusy)return
  if(pendingBridge)return bridgeReceipt()
  const providers=listEvmProviders()
+ const chainOpts=Object.values(BRIDGE_CHAINS).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')
  const walletBtns=providers.length
   ? providers.map((p,i)=>`<button type="button" class="${i===0?'primary':''}" data-widx="${i}">Připojit ${esc(p.name)}</button>`).join('')
-  : `<button id="connectEvm" class="primary">Připojit peněženku na Arbitru (Keplr / MetaMask)</button>`
- panel('Bridge',bridgeTabs(true)+`<div class="routeNote">Arbitrum Sepolia ${icon('arrow')} LeanChain Black-Box (1:1 USDC)</div>
- <div id="depositInfo">Kanonický 1:1 USDC vklad do ${arb(ROLLUP)}<p>Vložené USDC je zamčeno 1:1 v immutable Escrow na Arbitrum Sepolia a automaticky připsáno do vaší Black-Box peněženky.</p></div>
- <div id="depositFields" class="stack tight">${walletBtns}</div>`)
+  : `<button id="connectEvm" class="primary">Připojit peněženku (Keplr / MetaMask)</button>`
+ panel('Bridge',bridgeTabs(true)+`<div class="stack tight"><label>Zdrojová síť<select id="depChain">${chainOpts}</select></label></div><div id="depositFields" class="stack tight">${walletBtns}</div>`)
  $('withdrawTab').onclick=()=>operation('bridge')
- const box=$('depositFields')
+ const box=$('depositFields'),chainSel=$('depChain')
  let provider=connectedEvm.provider||providers[0]?.provider||window.keplr?.ethereum||window.ethereum
  const request=(method,params=[])=>provider.request({method,params})
  const call=(to,data)=>request('eth_call',[{to,data},'latest'])
  let account=connectedEvm.account||''
+ const curChain=()=>BRIDGE_CHAINS[chainSel.value]||BRIDGE_CHAINS['arbitrum-sepolia']
  async function check(){
- if(await request('eth_chainId')!=='0x66eee')await ensureArbitrumSepolia(provider)
- if((await request('eth_accounts'))[0]?.toLowerCase()!==account)throw Error('Účet se změnil. Znovu otevřete vklad.')
+  const c=curChain()
+  await ensureChain(provider,c)
+  if((await request('eth_accounts'))[0]?.toLowerCase()!==account)throw Error('Účet se změnil. Znovu otevřete vklad.')
  }
  async function funds(){
- await check()
- const [token,decimals,balance,allowed]=await Promise.all([call(ROLLUP,'0x3e413bee'),call(USDC,'0x313ce567'),call(USDC,'0x70a08231'+bridgeWord(account)),call(USDC,'0xdd62ed3e'+bridgeWord(account)+bridgeWord(ROLLUP))])
- if(BigInt(token)!==BigInt(USDC)||BigInt(decimals)!==6n)throw Error('Kontrakt neodpovídá testovacímu USDC.')
- return {balance:BigInt(balance),allowed:BigInt(allowed)}
+  await check()
+  const c=curChain(),spender=c.direct?ROLLUP:CCTP_TM_V2
+  const [balance,allowed]=await Promise.all([call(c.usdc,'0x70a08231'+bridgeWord(account)),call(c.usdc,'0xdd62ed3e'+bridgeWord(account)+bridgeWord(spender))])
+  return {balance:BigInt(balance),allowed:BigInt(allowed),spender,chain:c}
  }
  function show(max){
- const autoNote=randomHex(32),autoCipher=randomHex(48)
- box.innerHTML=`<form class="stack" id="depositForm" autocomplete="off"><small>${isDemo?'Ukázková peněženka · simulace bez podpisu':esc(connectedEvm.name||'Peněženka')+' · '+arb(account)}</small>${amountField()}
- <input type="hidden" name="note" value="${autoNote}"><input type="hidden" name="cipher" value="${autoCipher}">
- <small>Commitment poznámky i šifrovaný Black-Box payload se generují automaticky v prohlížeči.</small>
- <button class="primary">Zkontrolovat vklad</button></form>`
- const form=$('depositForm')
- bindAmount(form,'deposit',()=>max)
- form.onsubmit=e=>{
- e.preventDefault()
- action(e.submitter,async()=>{
- const amount=toMicro(form.elements.amount_usdc.value)
- if(amount>max)throw Error('Nedostatečný zůstatek.')
- const data=isDemo?'':depositData(amount,form.elements.note.value.trim(),form.elements.cipher.value.trim())
- const original=modal.firstElementChild
- function review(){
- panel('Vklad USDC (1:1)',details([['Částka',cash(amount/1e6)],['Peněženka',isDemo?'Simulace':esc(connectedEvm.name||'EVM')+' · '+arb(account)],['Escrow',arb(ROLLUP)]])+`<p>Po potvrzení vkladu na Arbitrum Sepolia připíše relayer přesně 1:1 USDC do vaší Black-Box peněženky.</p>
- ${isDemo?'':`<small>Podpis transakce v peněžence (Keplr / MetaMask) vyžaduje malé množství Arbitrum Sepolia ETH na gas.</small>`}
- <button class="primary" id="sendDeposit">${isDemo?'Simulovat vklad':'Ověřit povolení'}</button><button id="editDeposit">Upravit</button>`)
- $('editDeposit').onclick=()=>{modal.replaceChildren(original);form.updateFunds()}
- const btn=$('sendDeposit')
- let mode
- btn.onclick=()=>action(btn,async()=>{
- if(writeBusy||pendingBridge)return
- if(isDemo){
- demoFunds-=amount
- panel('Simulace dokončena',`<p>Vklad ${cash(amount/1e6)} do testovacího escrow. Na zdrojovém účtu zbývá ${cash(demoFunds/1e6)}.</p><button class="primary" id="doneDemo">Hotovo</button>`)
- $('doneDemo').onclick=()=>modal.close()
- return
+  const autoNote=randomHex(32),autoCipher=randomHex(48)
+  box.innerHTML=`<form class="stack" id="depositForm" autocomplete="off"><small>${isDemo?'Ukázková peněženka':esc(connectedEvm.name||'Peněženka')+' · '+esc(short(account))}</small>${amountField()}
+  <input type="hidden" name="note" value="${autoNote}"><input type="hidden" name="cipher" value="${autoCipher}">
+  <button class="primary" id="depSubmit">Vložit USDC</button></form>`
+  const form=$('depositForm')
+  bindAmount(form,'deposit',()=>max)
+  form.onsubmit=e=>{
+   e.preventDefault()
+   action(e.submitter,async()=>{
+    const amount=toMicro(form.elements.amount_usdc.value)
+    if(amount>max)throw Error('Nedostatečný zůstatek USDC.')
+    if(isDemo){demoFunds-=amount;toast('Simulace vkladu '+cash(amount/1e6));modal.close();return}
+    writeBusy=true
+    try{
+     const {balance,allowed,spender,chain}=await funds()
+     if(balance<BigInt(amount))throw Error('Nedostatečný zůstatek USDC.')
+     if(allowed<BigInt(amount)){
+      toast('Schvaluji USDC v peněžence…')
+      const apTx=await request('eth_sendTransaction',[{from:account,to:chain.usdc,data:'0x095ea7b3'+bridgeWord(spender)+bridgeWord(amount)}])
+      for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,1500));const r=await request('eth_getTransactionReceipt',[apTx]);if(r&&r.status==='0x1')break;if(r&&r.status==='0x0')throw Error('Schválení USDC selhalo.')}
+     }
+     const note=form.elements.note.value,cipher=form.elements.cipher.value
+     let txData,toAddr
+     if(chain.direct){
+      toAddr=ROLLUP
+      txData=depositData(amount,note,cipher)
+     }else{
+      const mintRec=wallet.relayer_address||ROLLUP
+      toAddr=CCTP_TM_V2
+      txData=cctpBurnData(amount,3,mintRec,chain.usdc)
+     }
+     const tx=await request('eth_sendTransaction',[{from:account,to:toAddr,data:txData}])
+     if(!chain.direct){
+      await api('l3/cctp/deposit',{source_chain:chain.id,source_domain:chain.domain,tx_hash:tx,amount,note_commitment:note,ciphertext:cipher})
+      toast(`CCTP vklad ${cash(amount/1e6)} z ${chain.name} odeslán!`)
+      modal.close();refreshWallet();return
+     }
+     toast(`Vklad ${cash(amount/1e6)} odeslán!`)
+     modal.close();refreshWallet()
+    }finally{writeBusy=false}
+   },'modalError')
+  }
  }
- writeBusy=true
- const edit=$('editDeposit');edit.disabled=true
- try{
- const {balance,allowed}=await funds()
- if(balance<amount)throw Error('Nedostatečný zůstatek USDC.')
- const approve=allowed<amount
- if(mode!==approve){
- mode=approve
- btn.textContent=(approve?'Schválit ':'Vložit ')+cash(amount/1e6)
- return
+ async function reloadFunds(){
+  if(!account||isDemo)return
+  try{const {balance}=await funds();if(box.isConnected)show(Math.min(Number(balance),Number.MAX_SAFE_INTEGER))}
+  catch(e){set('modalError',e.message)}
  }
- await check()
- if(!btn.isConnected||!modal.open)return
- const tx=await request('eth_sendTransaction',[{from:account,to:approve?USDC:ROLLUP,data:approve?'0x095ea7b3'+bridgeWord(ROLLUP)+bridgeWord(amount):data}])
- if(!new RegExp('^'+hash+'$').test(tx))throw Error('Neznámý stav. Před opakováním zkontrolujte peněženku.')
- pendingBridge={tx,check,request,approve,amount,review}
- if(btn.isConnected&&modal.open)bridgeReceipt()
- }finally{edit.disabled=false;writeBusy=false}
- },'modalError')
- }
- review()
- },'modalError')
- }
- }
+ chainSel.onchange=reloadFunds
  if(isDemo)return show(demoFunds)
+ if(connectedEvm.provider&&connectedEvm.account){reloadFunds();return}
  const bindConnect=(btn,prov,name)=>{
   btn.onclick=()=>action(btn,async()=>{
    provider=prov||window.keplr?.ethereum||window.ethereum
    if(!provider?.request)throw Error('Nainstalujte Keplr, MetaMask nebo Rabby peněženku.')
-   if((wallet.rollup_address||ROLLUP).toLowerCase()!==ROLLUP.toLowerCase()||(wallet.usdc_address||USDC).toLowerCase()!==USDC.toLowerCase())throw Error('Konfigurace neodpovídá testovacím kontraktům.')
    account=(await request('eth_requestAccounts'))[0]?.toLowerCase()
-   if(!new RegExp('^'+address+'$').test(account))throw Error('Připojte účet na Arbitru.')
-   await ensureArbitrumSepolia(provider)
+   if(!new RegExp('^'+address+'$').test(account))throw Error('Připojte EVM účet.')
    connectedEvm={provider,account,name:name||'EVM'}
    const {balance}=await funds()
    if(box.isConnected)show(Math.min(Number(balance),Number.MAX_SAFE_INTEGER))
@@ -3474,9 +3566,11 @@ function operation(op){
  }
  }
  if(op==='bridge'){
- form.innerHTML=`${bridgeTabs(false)}<div class="routeNote">LeanChain ${icon('arrow')} Arbitrum Sepolia</div>
- ${amountField()}${field('recipient','Příjemce na Arbitru',`placeholder="0x…" pattern="${address}" value="${esc(connectedEvm.account||'')}" required`)}
- <details><summary>Rollup Escrow a vypořádání</summary>${arb(wallet.rollup_address||ROLLUP)}<p class="small">Uzel zařadí výběr do fronty a relayer jej vypořádá na Arbitrum Sepolia v dalším Validium batchi.</p></details><button class="primary">Zkontrolovat výběr</button>`
+ const chainOpts=Object.values(BRIDGE_CHAINS).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')
+ form.innerHTML=`${bridgeTabs(false)}
+ <label>Cíl výběru<select name="dest_chain">${chainOpts}</select></label>
+ ${amountField()}${field('recipient','Příjemce (0x…)',`placeholder="0x…" pattern="${address}" value="${esc(connectedEvm.account||keplrBox?.evm||'')}" required`)}
+ <button class="primary">Vybrat USDC</button>`
  $('depositTab').onclick=depositDialog
  }
  bindAmount(form,op)
@@ -3497,11 +3591,12 @@ function operation(op){
  rows.push(['Příjemce',esc(data.recipient)],['Memo',esc(data.memo||'—')],['Poplatek','0,001 USDC'],['Celkem',cash((micro+fee)/1e6)])
  }
  if(op==='bridge'){
- if(/^0x0+$/.test(data.recipient))throw Error('Zadejte platnou nenulovou adresu příjemce na Arbitrum Sepolia.')
+ if(/^0x0+$/.test(data.recipient))throw Error('Zadejte platnou nenulovou adresu příjemce.')
+ const dc=BRIDGE_CHAINS[data.dest_chain]||BRIDGE_CHAINS['arbitrum-sepolia']
  path='l3/withdraw-hook'
  delete payload.amount_usdc
- Object.assign(payload,{amount:micro,recipient:data.recipient})
- rows.push(['Síť','Arbitrum Sepolia'],['Příjemce',esc(data.recipient)],['Vypořádání','Další Validium batch (~10 s)'])
+ Object.assign(payload,{amount:micro,recipient:data.recipient,dest_chain:dc.id})
+ rows.push(['Cílová síť',esc(dc.name)],['Příjemce',esc(data.recipient)],['Trasa',dc.direct?'Přímý Escrow na Arbitru (~10 s)':'Circle CCTP V2 (~20–30 s)'])
  }
  confirmOp(({send:'Potvrdit převod',stake:'Potvrdit vklad bondu',unstake:'Potvrdit uvolnění bondu',bridge:'Potvrdit výběr'})[kind],details(rows),async()=>{
  try{
@@ -3603,15 +3698,16 @@ function settings(){
 async function pageTick(){
  const g=generation
  if(route==='wallet'){await refreshWallet();return}
- if(!['explorer/txs','explorer/mempool'].includes(route))return
+ if(!['explorer/txs','explorer/mempool','explorer/settlements'].includes(route))return
  try{
- const tx=route==='explorer/txs',d=await api(tx?'txs?limit=25':'mempool')
+ const ep=route==='explorer/txs'?'txs?limit=25':route==='explorer/settlements'?'settlements':'mempool'
+ const d=await api(ep)
  if(g!==generation)return
  set('dataIssue','')
- if(tx)drawTransactions(d.txs);else drawPool(d)
+ if(route==='explorer/txs')drawTransactions(d.txs);else if(route==='explorer/settlements')drawSettlements(d);else drawPool(d)
  }catch(e){if(g===generation)set('dataIssue',e.message)}
 }
-const pages={validator:['Validátor',validator],explorer:['Explorer',()=>blockPage(false)],'explorer/blocks':['Explorer',()=>blockPage(true)],'explorer/txs':['Explorer',transactions],'explorer/nodes':['Explorer',nodes],'explorer/mempool':['Explorer',mempool],wallet:['Peněženka',walletPage],settings:['Nastavení a role',settings]}
+const pages={validator:['Validátor',validator],explorer:['Explorer',()=>blockPage(false)],'explorer/blocks':['Explorer',()=>blockPage(true)],'explorer/txs':['Explorer',transactions],'explorer/nodes':['Explorer',nodes],'explorer/mempool':['Explorer',mempool],'explorer/settlements':['Explorer',settlements],wallet:['Peněženka',walletPage],settings:['Nastavení a role',settings]}
 function navigate(){
  generation++
  if(modal.open)modal.close()
@@ -3632,7 +3728,7 @@ function navigate(){
  if(tx){
  try{viewer(decodeURIComponent(tx[1]))}catch{view.textContent='Neplatné ID transakce.'}
  }else render()
- if(['explorer/txs','explorer/mempool'].includes(route))view.insertAdjacentHTML('afterbegin','<div class="notice error" id="dataIssue"></div>')
+ if(['explorer/txs','explorer/mempool','explorer/settlements'].includes(route))view.insertAdjacentHTML('afterbegin','<div class="notice error" id="dataIssue"></div>')
  updateStatus();pageTick();window.scrollTo(0,0)
 }
 function poll(ms,task){
@@ -3722,7 +3818,7 @@ poll(3000,loadSetup)
 poll(500,statusTick)
 poll(200,headersTick)
 poll(500,async()=>{if(route==='explorer/mempool')await pageTick()})
-poll(3500,async()=>{if(['wallet','explorer/txs'].includes(route))await pageTick()})
+poll(3500,async()=>{if(['wallet','explorer/txs','explorer/settlements'].includes(route))await pageTick()})
 setInterval(drip,50)
 </script>
 </body>

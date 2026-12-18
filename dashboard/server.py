@@ -832,6 +832,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 save_wallet(w)
             vstats = compute_validator_stats(node, cfg, arb)
             pending_rew = round(max(0.0, vstats["fees_earned_usdc"] - float(w.get("claimed_rewards_usdc", 0.0))), 4)
+            r_info_p = os.path.join(DATA_DIR, "relayer_info.json")
+            r_info = {}
+            try:
+                if os.path.exists(r_info_p):
+                    r_info = json.load(open(r_info_p))
+            except Exception:
+                pass
+            cctp_deps = []
+            try:
+                dp = os.path.join(DATA_DIR, "pending_cctp_deposits.json")
+                if os.path.exists(dp):
+                    cctp_deps = json.load(open(dp))[:15]
+            except Exception:
+                pass
+            cctp_wds = []
+            try:
+                wp = os.path.join(DATA_DIR, "pending_withdrawals.json")
+                if os.path.exists(wp):
+                    cctp_wds = list(reversed(json.load(open(wp))))[:15]
+            except Exception:
+                pass
             self._json({
                 "ok": True,
                 "shielded_address": w["shielded_address"],
@@ -843,7 +864,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "arb_escrow_usdc": escrow_cap,
                 "rollup_address": cfg.get("l3", {}).get("rollup_address", ""),
                 "usdc_address": cfg.get("l3", {}).get("usdc_address", ""),
+                "relayer_address": r_info.get("relayer_address", ""),
+                "cctp_deposits": cctp_deps,
+                "cctp_withdrawals": cctp_wds,
                 "history": w.get("history", [])[:30],
+            })
+        elif parsed.path == "/api/settlements":
+            try:
+                node = parse_kv(tcp_rpc("STATUS"))
+            except Exception:
+                node = {}
+            _, cfg = load_node_config()
+            arb = get_arb_l3_state(cfg)
+            l3 = cfg.get("l3", {})
+            hist = []
+            sp = os.path.join(DATA_DIR, "settlement_history.json")
+            try:
+                if os.path.exists(sp):
+                    hist = json.load(open(sp))[:100]
+            except Exception:
+                hist = []
+            self._json({
+                "ok": True,
+                "rollup_address": l3.get("rollup_address", ""),
+                "onchain_height": int(arb.get("l3_height", 0)),
+                "local_height": int(node.get("HEIGHT", "0")),
+                "settle_every_blocks": int(l3.get("settle_every_blocks", 200)),
+                "escrow_usdc": round(float(arb.get("escrow_usdc", 0.0)), 6),
+                "settlements": hist,
             })
         elif parsed.path == "/api/mempool":
             try:
@@ -1056,11 +1104,71 @@ class Handler(http.server.BaseHTTPRequestHandler):
             save_wallet(w)
             add_event(f"CLAIM REWARDS +{rew} USDC")
             self._json({"ok": True, "claimed": rew, "usdc_balance": w["usdc_balance"]})
+        elif parsed.path == "/api/l3/cctp/deposit":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            src_chain = str(body.get("source_chain", "")).strip()
+            src_domain = int(body.get("source_domain", -1))
+            tx_hash = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("tx_hash", "")))
+            amt = int(body.get("amount", 0))
+            cm = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("note_commitment", "")))
+            ct = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("ciphertext", "")))
+            if not src_chain or src_domain < 0 or not tx_hash or amt <= 0:
+                return self._json({"ok": False, "error": "Neplatné parametry CCTP vkladu."}, 400)
+            dp = os.path.join(DATA_DIR, "pending_cctp_deposits.json")
+            try:
+                deps = json.load(open(dp)) if os.path.exists(dp) else []
+            except Exception:
+                deps = []
+            entry = {
+                "time": time.strftime("%H:%M:%S"),
+                "source_chain": src_chain,
+                "source_domain": src_domain,
+                "tx_hash": tx_hash,
+                "amount": amt,
+                "amount_usdc": round(amt / 1e6, 6),
+                "note_commitment": cm,
+                "ciphertext": ct,
+                "status": "attesting",
+            }
+            deps.insert(0, entry)
+            with open(dp + ".tmp", "w") as f:
+                json.dump(deps[:50], f, indent=2)
+            os.replace(dp + ".tmp", dp)
+            add_event(f"CCTP DEPOSIT {entry['amount_usdc']} USDC z {src_chain} (čeká na Circle atestaci)")
+            self._json({"ok": True, "deposit": entry})
+        elif parsed.path == "/api/l3/cctp/claimed":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            nf = str(body.get("nullifier", "")).strip()
+            dest_tx = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("dest_tx", "")))
+            pw_path = os.path.join(DATA_DIR, "pending_withdrawals.json")
+            try:
+                wds = json.load(open(pw_path)) if os.path.exists(pw_path) else []
+                for item in wds:
+                    if item.get("nullifier") == nf:
+                        item["cctp_status"] = "completed"
+                        if dest_tx:
+                            item["dest_tx"] = dest_tx
+                with open(pw_path + ".tmp", "w") as pf:
+                    json.dump(wds, pf, indent=2)
+                os.replace(pw_path + ".tmp", pw_path)
+            except Exception:
+                pass
+            self._json({"ok": True})
         elif parsed.path == "/api/l3/withdraw-hook":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
             rec = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("recipient", "")))
             amt = int(body.get("amount", 0))
+            dest_chain = str(body.get("dest_chain", "arbitrum-sepolia")).strip() or "arbitrum-sepolia"
+            dest_labels = {
+                "arbitrum-sepolia": "Arbitrum Sepolia",
+                "ethereum-sepolia": "Ethereum Sepolia (L1)",
+                "optimism-sepolia": "Optimism Sepolia",
+                "base-sepolia": "Base Sepolia",
+            }
+            dest_label = dest_labels.get(dest_chain, "Arbitrum Sepolia")
             tgt = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("target_contract", ""))) or rec
             cdh = re.sub(r"[^0-9a-fA-Fx]", "", str(body.get("calldata_hash", ""))) or ("0x" + "0" * 64)
             if not rec or amt <= 0:
@@ -1076,15 +1184,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "recipient": rec,
                     "amount": amt,
                     "amount_usdc": round(amt / 1e6, 6),
-                    "target": "Arbitrum Sepolia",
+                    "target": dest_label,
+                    "dest_chain": dest_chain,
                     "nullifier": nf_hex,
                     "height": int(kv_r.get("HEIGHT", "0")),
                     "settled": False,
+                    "cctp_status": "queued",
                 }
                 _queued_hooks.insert(0, item)
                 if len(_queued_hooks) > 30:
                     _queued_hooks.pop()
-                # Persist pending withdrawal for l3_relayer.js to settle & pay out on Arbitrum Sepolia
+                # Persist pending withdrawal for l3_relayer.js to settle & pay out (Arbitrum or Circle CCTP V2)
                 pw_path = os.path.join(DATA_DIR, "pending_withdrawals.json")
                 try:
                     existing = json.load(open(pw_path)) if os.path.exists(pw_path) else []
@@ -1097,9 +1207,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
                 w = load_wallet()
                 w["usdc_balance"] = round(max(0.0, w["usdc_balance"] - amt / 1e6), 6)
-                record_blackbox_tx(w, "withdraw_hook", round(amt / 1e6, 6), f"Arbitrum → {rec}", int(kv_r.get("HEIGHT", "0")), "Ve frontě pro Arbitrum", f"Bridge {round(amt/1e6,6)} USDC", nf_hex)
+                record_blackbox_tx(w, "withdraw_hook", round(amt / 1e6, 6), f"{dest_label} → {rec}", int(kv_r.get("HEIGHT", "0")), f"Ve frontě ({dest_label})", f"Bridge {round(amt/1e6,6)} USDC → {dest_label}", nf_hex)
                 save_wallet(w)
-                add_event(f"BRIDGE WITHDRAW {round(amt/1e6,6)} USDC -> {rec[:12]}… (blok #{kv_r.get('HEIGHT','?')})")
+                add_event(f"BRIDGE WITHDRAW {round(amt/1e6,6)} USDC -> {dest_label} {rec[:12]}… (blok #{kv_r.get('HEIGHT','?')})")
                 self._json(kv_r)
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)
