@@ -615,6 +615,34 @@ def fetch_github_release():
                 "error": "",
             })
     except urllib.error.HTTPError as e:
+        if e.code == 403:
+            # Rate-limit fallback: read public GitHub /releases/latest web redirect (no API rate limit!)
+            try:
+                wreq = urllib.request.Request(f"https://github.com/{GITHUB_REPO}/releases/latest", headers={"User-Agent": "LeanChain-Node-Dashboard/1.0"})
+                with urllib.request.urlopen(wreq, timeout=6.0) as wr:
+                    final_url = wr.geturl()
+                    html_txt = wr.read().decode("utf-8", errors="replace")
+                m_tag = re.search(r"/releases/tag/([^/?#\"']+)", final_url)
+                if m_tag:
+                    tag = m_tag.group(1).strip()
+                    m_h = re.search(r"UPGRADE_HEIGHT\s*[:=]\s*(\d+)", html_txt, re.IGNORECASE)
+                    target_h = int(m_h.group(1)) if m_h else 0
+                    with _release_lock:
+                        _latest_release.update({
+                            "checked_at": int(time.time()),
+                            "available": True,
+                            "tag": tag,
+                            "title": f"LeanChain {tag}",
+                            "target_height": target_h,
+                            "download_url": f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/leanchain-linux-amd64",
+                            "sha256": "",
+                            "html_url": final_url,
+                            "notes": f"UPGRADE_HEIGHT: {target_h}",
+                            "error": "",
+                        })
+                    return
+            except Exception:
+                pass
         with _release_lock:
             _latest_release["checked_at"] = int(time.time())
             _latest_release["error"] = "Zatím žádný GitHub Release" if e.code == 404 else f"GitHub HTTP {e.code}"
@@ -627,7 +655,7 @@ def fetch_github_release():
 def release_watcher_loop():
     while True:
         fetch_github_release()
-        time.sleep(60)
+        time.sleep(300)
 
 
 def tcp_rpc(cmd: str) -> str:
@@ -1170,9 +1198,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "history": w.get("history", [])[:30],
             })
         elif parsed.path == "/api/p2p/snapshot":
-            import base64
-            sp = os.path.join(DATA_DIR, "archive.bin.state")
-            if not os.path.exists(sp):
+            import base64, glob
+            cands = [os.environ.get("LEANCHAIN_STATE_FILE", ""), os.path.join(DATA_DIR, "archive.bin.state")] + sorted(glob.glob(os.path.join(DATA_DIR, "*.state")))
+            sp = next((p for p in cands if p and os.path.exists(p)), "")
+            if not sp:
                 return self._json({"ok": False, "error": "Snapshot zatím neexistuje."}, 404)
             raw = open(sp, "rb").read()
             snap_h = int.from_bytes(raw[8:16], "little") if len(raw) >= 16 else 0
