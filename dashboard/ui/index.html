@@ -138,7 +138,7 @@ code,.mono{font:13px/1.5 Consolas,monospace;overflow-wrap:anywhere;letter-spacin
 a{text-decoration:none;color:var(--accent);font-weight:660}
 button,input,textarea,select{font:inherit;color:inherit;min-width:0;max-width:100%;letter-spacing:inherit}
 input,textarea,select{background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:9px 11px;width:100%}
-input[type=checkbox]{width:17px;height:17px;accent-color:var(--jade);flex:none}
+input[type=checkbox],input[type=radio]{width:17px;height:17px;accent-color:var(--jade);flex:none}
 input::placeholder{color:var(--muted)}input[readonly]{background:var(--bg)}
 label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:640}
 button,.button,nav a,.tabs a{display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;background:var(--paper);border:1px solid var(--line);padding:8px 13px;border-radius:9px;white-space:nowrap;line-height:1.45;font-size:13px;font-weight:665;transition:background .16s,box-shadow .16s;color:var(--ink)}
@@ -438,7 +438,7 @@ button,.button{border-radius:12px}.primary,.walletActions button,.walletSmall bu
 }
 
 
-.funds input[type=range],input[type=checkbox]{accent-color:var(--ink)}
+.funds input[type=range],input[type=checkbox],input[type=radio]{accent-color:var(--ink)}
 .funds button:hover,.funds button.chosen{border-color:var(--ink)}
 #depositInfo code,#depositFields code,dialog dd code{overflow-wrap:anywhere;white-space:normal}
 #depositFields textarea{width:100%;padding:12px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px}
@@ -455,7 +455,7 @@ header .wrap.bar{max-width:none;width:100%;padding-inline:clamp(16px,2vw,32px)}
 <div class="actions"><span class="network tag">Arbitrum Sepolia · L3</span><button class="ghost" id="theme" aria-label="Přepnout motiv" title="Přepnout motiv"></button><a class="button ghost" href="#settings" data-icon="settings" aria-label="Nastavení a role"><span>Nastavení</span></a></div>
 </div></header>
 <main class="wrap">
-<div class="between title"><div><h1 id="title"></h1><p id="subtitle"></p></div><div class="row"><span class="tag">PoA 1/1</span><span id="live" class="tag">Připojuji…</span></div></div>
+<div class="between title"><div><h1 id="title"></h1><p id="subtitle"></p></div><div class="row"><span class="tag">USDC PoS</span><span id="live" class="tag">Připojuji…</span></div></div>
 <div class="tabs" id="tabs" hidden><a href="#explorer">Přehled</a><a href="#explorer/blocks">Bloky</a><a href="#explorer/txs">Transakce</a><a href="#explorer/mempool">Mempool</a><a href="#explorer/settlements">Vypořádání</a><a href="#explorer/nodes">Uzly</a></div>
 <div id="alert" role="status" class="notice error"></div><div id="upgrade"></div>
 <div id="view" class="stack"></div>
