@@ -1,12 +1,14 @@
-name: Build & Publish LeanChain Docker Image
+name: Build & Publish LeanChain Docker Image & Release Binary
 
 on:
   push:
     branches: [ main, master ]
+  release:
+    types: [ published ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -31,3 +33,15 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}:latest
             ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+      - name: Extract Linux binary & attach to GitHub Release (for Cosmovisor hot-swap)
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker pull ghcr.io/${{ github.repository }}:${{ github.sha }}
+          CID=$(docker create ghcr.io/${{ github.repository }}:${{ github.sha }})
+          docker cp "$CID:/usr/local/bin/leanchain" ./leanchain-linux-amd64
+          docker rm "$CID"
+          sha256sum leanchain-linux-amd64 > SHA256SUMS.txt
+          gh release upload "${{ github.event.release.tag_name }}" leanchain-linux-amd64 SHA256SUMS.txt --clobber

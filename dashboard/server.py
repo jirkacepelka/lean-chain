@@ -1,32 +1,102 @@
 #!/usr/bin/env python3
 """
-Ultra-lightweight Web Dashboard GUI for LeanChain ($LEAN).
+Ultra-lightweight Web Dashboard GUI + GitHub Release Upgrade Watcher for LeanChain ($LEAN).
 Zero external dependencies (Python 3 stdlib only).
-Talks to the local `leanchain node` over length-prefixed TCP (port 9001)
-and reads real Linux /proc CPU & RAM metrics of the `leanchain` process.
+Talks to the local `leanchain node` over length-prefixed TCP (port 9001),
+reads real Linux /proc CPU & RAM metrics, watches GitHub Releases for coordinated
+on-chain upgrades (UPGRADE_HEIGHT), and lets the operator approve >2/3 PoS upgrades in 1 click.
 """
 import http.server
 import json
 import os
+import re
 import socket
 import struct
-import subprocess
+import threading
 import time
 import urllib.parse
+import urllib.request
 
 NODE_HOST = os.environ.get("LEANCHAIN_NODE_HOST", "127.0.0.1")
 NODE_PORT = int(os.environ.get("LEANCHAIN_NODE_PORT", "9001"))
 WEB_PORT = int(os.environ.get("LEANCHAIN_WEB_PORT", "8080"))
+GITHUB_REPO = os.environ.get("LEANCHAIN_GITHUB_REPO", "jirkacepelka/lean-chain")
 
 _prev_cpu = {"proc": 0, "total": 0, "pct": 0.0}
 _events = []
+_release_lock = threading.Lock()
+_latest_release = {
+    "checked_at": 0,
+    "available": False,
+    "tag": "",
+    "title": "",
+    "target_height": 0,
+    "download_url": "",
+    "sha256": "",
+    "html_url": "",
+    "notes": "",
+    "error": "",
+}
 
 
 def add_event(msg: str):
     ts = time.strftime("%H:%M:%S")
     _events.insert(0, f"[{ts}] {msg}")
-    if len(_events) > 40:
+    if len(_events) > 50:
         _events.pop()
+
+
+def fetch_github_release():
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "LeanChain-Node-Dashboard/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=6.0) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        tag = (data.get("tag_name") or "").strip()
+        body = data.get("body") or ""
+        m_h = re.search(r"UPGRADE_HEIGHT\s*[:=]\s*(\d+)", body, re.IGNORECASE)
+        target_h = int(m_h.group(1)) if m_h else 0
+        m_sha = re.search(r"SHA256\s*[:=]\s*([0-9a-fA-F]{64})", body, re.IGNORECASE)
+        sha = m_sha.group(1).lower() if m_sha else ""
+        dl_url = ""
+        for asset in data.get("assets") or []:
+            name = (asset.get("name") or "").lower()
+            if "leanchain" in name and ("linux" in name or "amd64" in name or name == "leanchain"):
+                dl_url = asset.get("browser_download_url") or ""
+                break
+        with _release_lock:
+            _latest_release.update({
+                "checked_at": int(time.time()),
+                "available": bool(tag),
+                "tag": tag,
+                "title": (data.get("name") or tag).strip(),
+                "target_height": target_h,
+                "download_url": dl_url,
+                "sha256": sha,
+                "html_url": data.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases",
+                "notes": body[:400],
+                "error": "",
+            })
+    except urllib.error.HTTPError as e:
+        with _release_lock:
+            _latest_release["checked_at"] = int(time.time())
+            _latest_release["error"] = "Zatím žádný GitHub Release" if e.code == 404 else f"GitHub HTTP {e.code}"
+    except Exception as ex:
+        with _release_lock:
+            _latest_release["checked_at"] = int(time.time())
+            _latest_release["error"] = str(ex)
+
+
+def release_watcher_loop():
+    while True:
+        fetch_github_release()
+        time.sleep(60)
 
 
 def tcp_rpc(cmd: str) -> str:
@@ -128,57 +198,102 @@ HTML_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>LeanChain ($LEAN) — Black-Box Node Dashboard</title>
+<meta name="color-scheme" content="dark" />
+<title>LeanChain ($LEAN) — Node Dashboard</title>
 <style>
   :root {
-    --bg: #0b0f17; --card: #131a26; --border: #233046;
-    --text: #e6edf7; --muted: #8b9bb4; --accent: #38bdf8;
-    --green: #34d399; --amber: #fbbf24; --purple: #a78bfa;
+    --bg: #000000; --card: #0c0c0c; --border: #222222; --border-hi: #333333;
+    --text: #ffffff; --muted: #8a8a8e; --cyan: #009fd6;
+    --green: #30d158; --amber: #ff9f0a; --red: #ff453a;
   }
-  * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
-  .wrap { max-width: 980px; margin: 0 auto; }
-  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
-  h1 { margin: 0; font-size: 1.4rem; display: flex; align-items: center; gap: 10px; }
-  .badge { background: rgba(52,211,153,0.15); color: var(--green); border: 1px solid rgba(52,211,153,0.4); padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 18px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-  .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
-  .val { font-size: 1.55rem; font-weight: 700; margin-top: 6px; }
-  .sub { color: var(--muted); font-size: 0.82rem; margin-top: 4px; font-family: ui-monospace, SFMono-Regular, monospace; word-break: break-all; }
+  * { box-sizing: border-box; font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 24px 20px; }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #181818; }
+  h1 { margin: 0; font-size: 1.35rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  .badge { background: #0c0c0c; color: var(--green); border: 1px solid rgba(48,209,88,0.4); padding: 4px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; }
+  .badge.ver { color: var(--cyan); border-color: rgba(0,159,214,0.4); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  .grid .card { margin-bottom: 0; }
+  .label { color: var(--muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+  .val { font-size: 1.5rem; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 0.8rem; margin-top: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
   .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
-  input { background: #0b0f17; border: 1px solid var(--border); color: var(--text); padding: 10px 12px; border-radius: 8px; width: 130px; font-size: 0.95rem; }
-  button { cursor: pointer; border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; font-size: 0.9rem; transition: opacity .15s; }
-  button:hover { opacity: 0.88; }
-  .btn-primary { background: var(--accent); color: #05131f; }
-  .btn-green { background: var(--green); color: #042217; }
-  .btn-amber { background: var(--amber); color: #241802; }
-  .log { background: #080b11; border: 1px solid var(--border); border-radius: 10px; padding: 12px; height: 220px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.82rem; line-height: 1.5; color: #b8c7dc; }
-  .mono { font-family: ui-monospace, SFMono-Regular, monospace; }
+  input { background: #141414; border: 1px solid var(--border); color: var(--text); padding: 9px 12px; border-radius: 10px; font-size: 0.88rem; }
+  button { cursor: pointer; border-radius: 10px; padding: 9px 15px; font-weight: 600; font-size: 0.86rem; transition: opacity .15s, border-color .15s; border: 1px solid var(--border); background: #000; color: var(--text); }
+  button:hover { border-color: var(--border-hi); background: #141414; }
+  .btn-primary { background: var(--cyan); color: #fff; border-color: var(--cyan); }
+  .btn-primary:hover { background: #00b2ee; border-color: #00b2ee; }
+  .btn-green { border-color: rgba(48,209,88,0.45); color: var(--green); }
+  .btn-amber { border-color: rgba(255,159,10,0.45); color: var(--amber); }
+  .upgrade-card { border-color: rgba(0,159,214,0.45); }
+  .upgrade-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .qbar { height: 7px; background: #1a1a1a; border-radius: 999px; overflow: hidden; margin-top: 10px; }
+  .qfill { height: 100%; background: var(--cyan); transition: width .25s ease; }
+  .qfill.ready { background: var(--green); }
+  .log { background: #050505; border: 1px solid var(--border); border-radius: 10px; padding: 12px; height: 210px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; line-height: 1.5; color: #b8c7dc; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  a { color: var(--cyan); text-decoration: none; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>LeanChain ($LEAN) <span class="badge" id="conn">ONLINE · BLACK-BOX</span></h1>
-    <div class="sub">Ed25519 + BLAKE2b-256 + X25519 · Zero-sorry Lean 4</div>
+    <h1>
+      LeanChain ($LEAN)
+      <span class="badge" id="conn">ONLINE</span>
+      <span class="badge ver mono" id="ver">v1.0.0</span>
+    </h1>
+    <div class="sub">Ed25519 + BLAKE2b-256 + X25519 · Block Time <span id="bt">-</span> ms</div>
   </header>
+
+  <!-- Coordinated On-Chain Upgrade Governance Card -->
+  <div class="card upgrade-card">
+    <div class="upgrade-top">
+      <div>
+        <div class="label">Koordinovaný On-Chain Upgrade (&gt;2/3 PoS Konsenzus)</div>
+        <div id="upg_headline" style="font-size:1.02rem;font-weight:600;margin-top:4px;">Kontroluji GitHub Releases…</div>
+        <div id="upg_sub" class="sub"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button onclick="checkRelease()">Zkontrolovat GitHub</button>
+        <button id="btn_approve_rel" class="btn-primary" style="display:none" onclick="approveLatestRelease()">Schválit &amp; Naplánovat Upgrade</button>
+        <button id="btn_cancel_upg" class="btn-amber" style="display:none" onclick="cancelUpgrade()">Zrušit plán</button>
+      </div>
+    </div>
+
+    <div id="upg_progress_wrap" style="margin-top:12px;display:none;">
+      <div style="display:flex;justify-content:space-between;font-size:0.82rem;">
+        <span id="upg_status_txt" class="mono">Plán: -</span>
+        <span id="upg_stake_txt" class="mono">0 / 40 000 $LEAN (0%)</span>
+      </div>
+      <div class="qbar"><div id="upg_qfill" class="qfill" style="width:0%"></div></div>
+    </div>
+
+    <div class="controls" style="margin-top:12px;padding-top:12px;border-top:1px solid #1a1a1a;">
+      <span class="sub" style="margin:0;">Ruční plán / test:</span>
+      <input id="man_ver" type="text" placeholder="v1.1.0" style="width:110px;" />
+      <input id="man_h" type="number" min="1" placeholder="Cílový blok" style="width:130px;" />
+      <button onclick="approveManual()">Schválit manuálně</button>
+    </div>
+  </div>
 
   <div class="grid">
     <div class="card">
       <div class="label">Výška bloku / BFT Finalita</div>
-      <div class="val"><span id="height">-</span> <span style="color:var(--green);font-size:1rem;">(Fin: #<span id="finalized">-</span>)</span></div>
-      <div class="sub">Kolo: <span id="round">-</span> · Validátoři: <span id="vals">-</span> · P2P Peery: <span id="peers">-</span></div>
+      <div class="val"><span id="height">-</span> <span style="color:var(--green);font-size:0.95rem;">(Fin: #<span id="finalized">-</span>)</span></div>
+      <div class="sub">Kolo: <span id="round">-</span> · Validátoři: <span id="vals">-</span> · Peery: <span id="peers">-</span></div>
     </div>
     <div class="card">
       <div class="label">Soukromé poznámky (Black-Box)</div>
-      <div class="val" style="color:var(--purple)" id="notes">-</div>
-      <div class="sub">Celková zásoba: <span id="supply">-</span> $LEAN</div>
+      <div class="val" id="notes">-</div>
+      <div class="sub">Zásoba: <span id="supply">-</span> $LEAN · Stake: <span id="stake">-</span></div>
     </div>
     <div class="card">
       <div class="label">RAM (leanchain proces)</div>
-      <div class="val" style="color:var(--accent)"><span id="ram">-</span> MB</div>
-      <div class="sub">Disk archiv: <span id="disk">-</span> MB · PID: <span id="pid">-</span></div>
+      <div class="val" style="color:var(--cyan)"><span id="ram">-</span> MB</div>
+      <div class="sub">Archiv: <span id="disk">-</span> MB · PID: <span id="pid">-</span></div>
     </div>
     <div class="card">
       <div class="label">CPU vytížení</div>
@@ -187,20 +302,21 @@ HTML_PAGE = """<!DOCTYPE html>
     </div>
   </div>
 
-  <div class="card" style="margin-bottom: 18px;">
+  <div class="card">
     <div class="label">Ověřený BLAKE2b-256 State Root</div>
-    <div class="sub" style="font-size:1rem;color:var(--text);margin-top:6px;" id="root">-</div>
+    <div class="sub" style="font-size:0.95rem;color:var(--text);margin-top:6px;" id="root">-</div>
   </div>
 
-  <div class="card" style="margin-bottom: 18px;">
+  <div class="card">
     <div class="label">Akce validátoru &amp; soukromé transakce</div>
     <div class="controls">
-      <input id="amt" type="number" min="1" value="250" placeholder="Částka $LEAN" />
-      <button class="btn-primary" onclick="sendTx()">Odeslat soukromou TX (Soft-Confirm)</button>
-      <button class="btn-primary" style="background:var(--purple);color:#140826" onclick="doCmd('BATCH 1000')">Dávka 1 000 TX (1 blok · 4 jádra)</button>
-      <button class="btn-green" onclick="doCmd('CHECKPOINT')">Potvrdit BFT Checkpoint (3/4 Finalita)</button>
-      <button class="btn-primary" style="background:#f472b6;color:#2a0818" onclick="doCmd('STORAGE_CHALLENGE')">Proof of Storage (<span id="sproofs">0</span>)</button>
-      <button class="btn-amber" onclick="doCmd('SKIP')">Simulovat Timeout Skip (0% Slashing)</button>
+      <input id="amt" type="number" min="1" value="250" style="width:110px;" />
+      <button class="btn-primary" onclick="sendTx()">Odeslat soukromou TX</button>
+      <button onclick="doCmd('BATCH 1000')">Dávka 1 000 TX</button>
+      <button class="btn-green" onclick="doCmd('CHECKPOINT')">BFT Checkpoint</button>
+      <button onclick="doCmd('STORAGE_CHALLENGE')">Proof of Storage (<span id="sproofs">0</span>)</button>
+      <button onclick="doCmd('SYNC')">P2P Sync</button>
+      <button class="btn-amber" onclick="doCmd('SKIP')">Timeout Skip</button>
     </div>
   </div>
 
@@ -211,13 +327,22 @@ HTML_PAGE = """<!DOCTYPE html>
 </div>
 
 <script>
+let latestRel = null;
+let curHeight = 0;
+
 async function refresh() {
   try {
-    const r = await fetch('/api/status');
+    const r = await fetch('/api/status', { cache: 'no-store' });
     const d = await r.json();
     const n = d.node || {};
     const s = d.sys || {};
-    document.getElementById('conn').textContent = n.ok ? ('ONLINE · ' + (n.MODE || 'BLACK-BOX')) : 'OFFLINE';
+    const rel = d.release || {};
+    latestRel = rel;
+    curHeight = Number(n.HEIGHT || 0);
+
+    document.getElementById('conn').textContent = n.ok ? ('ONLINE · ' + (n.MODE || 'BLACK-BOX')) : 'RESTARTING / UPGRADING';
+    document.getElementById('ver').textContent = n.VERSION || 'v1.0.0';
+    document.getElementById('bt').textContent = n.BLOCK_TIME_MS ?? '0';
     document.getElementById('height').textContent = '#' + (n.HEIGHT ?? '-');
     document.getElementById('finalized').textContent = n.FINALIZED ?? '-';
     document.getElementById('round').textContent = n.ROUND ?? '-';
@@ -226,6 +351,7 @@ async function refresh() {
     document.getElementById('sproofs').textContent = n.STORAGE_PROOFS ?? '0';
     document.getElementById('notes').textContent = n.NOTES ?? '-';
     document.getElementById('supply').textContent = n.SUPPLY ?? '-';
+    document.getElementById('stake').textContent = n.STAKE ?? '40000';
     document.getElementById('root').textContent = n.ROOT ?? '-';
     document.getElementById('ram').textContent = s.ram_mb ?? '0';
     document.getElementById('disk').textContent = n.DISK_MB ?? '0.00';
@@ -233,8 +359,56 @@ async function refresh() {
     document.getElementById('cpu').textContent = s.cpu_pct ?? '0';
     document.getElementById('cores').textContent = s.cpu_cores ?? '-';
     document.getElementById('log').innerHTML = (d.events || []).map(e => `<div>${e}</div>`).join('');
+
+    // Upgrade banner state
+    const curVer = n.VERSION || 'v1.0.0';
+    const upgVer = n.UPG_VER || 'none';
+    const upgH = Number(n.UPG_HEIGHT || 0);
+    const upgStake = Number(n.UPG_STAKE || 0);
+    const totStake = Number(n.STAKE || 40000);
+    const upgQ = n.UPG_QUORUM === '1';
+    const upgW = n.UPG_WAITING === '1';
+
+    const hl = document.getElementById('upg_headline');
+    const sub = document.getElementById('upg_sub');
+    const btnRel = document.getElementById('btn_approve_rel');
+    const btnCancel = document.getElementById('btn_cancel_upg');
+
+    if (rel.available && rel.tag && rel.tag !== curVer) {
+      hl.innerHTML = `Nový GitHub Release: <span style="color:var(--cyan)">${rel.tag}</span>` + (rel.target_height ? ` · cílový blok #${rel.target_height}` : '');
+      sub.innerHTML = `<a href="${rel.html_url}" target="_blank">Zobrazit release na GitHubu</a>` + (rel.download_url ? ' · Binární hot-swap připraven' : ' · Docker rolling update');
+      btnRel.style.display = 'inline-block';
+      btnRel.textContent = `Schválit & Naplánovat ${rel.tag}` + (rel.target_height ? ` @ #${rel.target_height}` : '');
+    } else if (rel.available && rel.tag === curVer) {
+      hl.textContent = `Aktuální verze ${curVer} (žádný novější release)`;
+      sub.textContent = rel.html_url || '';
+      btnRel.style.display = 'none';
+    } else {
+      hl.textContent = rel.error || 'Žádný nový GitHub Release';
+      sub.textContent = 'Pro vydání upgradu publikuj GitHub Release s řádkem UPGRADE_HEIGHT: <blok>.';
+      btnRel.style.display = 'none';
+    }
+
+    const pWrap = document.getElementById('upg_progress_wrap');
+    if (upgVer !== 'none' && upgH > 0) {
+      pWrap.style.display = 'block';
+      btnCancel.style.display = 'inline-block';
+      const pct = totStake > 0 ? Math.min(100, Math.round((upgStake / totStake) * 100)) : 0;
+      const rem = Math.max(0, upgH - curHeight);
+      const stTxt = upgW
+        ? `ČEKÁM NA >2/3 KONSENZUS (blok #${upgH} dosažen!)`
+        : (upgQ ? `>2/3 KVÓRUM SPLNĚNO · upgrade ${upgVer} za ${rem} bloků (#${upgH})` : `Naplánováno ${upgVer} @ #${upgH} (zbývá ${rem} bloků · čekám na >2/3)`);
+      document.getElementById('upg_status_txt').textContent = stTxt;
+      document.getElementById('upg_stake_txt').textContent = `${upgStake.toLocaleString('cs-CZ')} / ${totStake.toLocaleString('cs-CZ')} $LEAN (${pct}%)`;
+      const fill = document.getElementById('upg_qfill');
+      fill.style.width = pct + '%';
+      fill.className = 'qfill' + (upgQ ? ' ready' : '');
+    } else {
+      pWrap.style.display = 'none';
+      btnCancel.style.display = 'none';
+    }
   } catch (e) {
-    document.getElementById('conn').textContent = 'DISCONNECTED';
+    document.getElementById('conn').textContent = 'RECONNECTING…';
   }
 }
 
@@ -242,14 +416,46 @@ async function doCmd(cmd) {
   await fetch('/api/cmd?c=' + encodeURIComponent(cmd), { method: 'POST' });
   refresh();
 }
-
 function sendTx() {
-  const amt = document.getElementById('amt').value || '100';
-  doCmd('SEND ' + amt);
+  doCmd('SEND ' + (document.getElementById('amt').value || '100'));
+}
+async function checkRelease() {
+  await fetch('/api/release/check', { method: 'POST' });
+  refresh();
+}
+async function approveLatestRelease() {
+  if (!latestRel || !latestRel.tag) return;
+  const h = latestRel.target_height || (curHeight + 50);
+  await fetch('/api/upgrade/approve', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      version: latestRel.tag,
+      target_height: h,
+      download_url: latestRel.download_url || '',
+      sha256: latestRel.sha256 || '',
+    }),
+  });
+  refresh();
+}
+async function approveManual() {
+  const v = (document.getElementById('man_ver').value || '').trim();
+  const h = Number(document.getElementById('man_h').value || 0);
+  if (!v || !h) return alert('Zadej verzi (např. v1.1.0) a cílový blok.');
+  await fetch('/api/upgrade/approve', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version: v, target_height: h, download_url: '', sha256: '' }),
+  });
+  refresh();
+}
+async function cancelUpgrade() {
+  await fetch('/api/upgrade/cancel', { method: 'POST' });
+  refresh();
 }
 
 refresh();
-setInterval(refresh, 1500);
+setInterval(refresh, 1000);
 </script>
 </body>
 </html>
@@ -264,6 +470,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -273,6 +480,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = HTML_PAGE.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -281,7 +489,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception as ex:
                 node = {"ok": False, "error": str(ex)}
-            self._json({"node": node, "sys": read_system_metrics(), "events": _events})
+            with _release_lock:
+                rel = dict(_latest_release)
+            self._json({"node": node, "sys": read_system_metrics(), "release": rel, "events": _events})
         else:
             self.send_error(404)
 
@@ -290,7 +500,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parsed.path == "/api/cmd":
             qs = urllib.parse.parse_qs(parsed.query)
             cmd = qs.get("c", [""])[0].strip()
-            allowed = cmd in ("STATUS", "CHECKPOINT", "SKIP", "STORAGE_CHALLENGE") or (
+            allowed = cmd in ("STATUS", "CHECKPOINT", "SKIP", "STORAGE_CHALLENGE", "SYNC") or (
                 (cmd.startswith("SEND ") or cmd.startswith("BATCH "))
                 and len(cmd.split()) == 2
                 and cmd.split()[1].isdigit()
@@ -304,11 +514,46 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as ex:
                 add_event(f"ERR {cmd} -> {ex}")
                 self._json({"ok": False, "error": str(ex)}, 500)
+        elif parsed.path == "/api/release/check":
+            fetch_github_release()
+            with _release_lock:
+                rel = dict(_latest_release)
+            add_event(f"GitHub Release check -> {rel.get('tag') or rel.get('error')}")
+            self._json(rel)
+        elif parsed.path == "/api/upgrade/approve":
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            ver = re.sub(r"[^a-zA-Z0-9._-]", "", str(body.get("version", "")))
+            th = int(body.get("target_height", 0))
+            dl = str(body.get("download_url", "")).strip()
+            sha = re.sub(r"[^0-9a-fA-F]", "", str(body.get("sha256", "")))
+            if not ver or th <= 0:
+                return self._json({"ok": False, "error": "Invalid version or target_height"}, 400)
+            cmd = f"UPGRADE_APPROVE {ver} {th}"
+            if dl:
+                cmd += f" {dl}"
+                if sha:
+                    cmd += f" {sha}"
+            try:
+                resp = tcp_rpc(cmd)
+                add_event(f"UPGRADE_APPROVE {ver} @ #{th} -> {resp}")
+                self._json(parse_kv(resp))
+            except Exception as ex:
+                add_event(f"ERR UPGRADE_APPROVE -> {ex}")
+                self._json({"ok": False, "error": str(ex)}, 500)
+        elif parsed.path == "/api/upgrade/cancel":
+            try:
+                resp = tcp_rpc("UPGRADE_CANCEL")
+                add_event(f"UPGRADE_CANCEL -> {resp}")
+                self._json(parse_kv(resp))
+            except Exception as ex:
+                self._json({"ok": False, "error": str(ex)}, 500)
         else:
             self.send_error(404)
 
 
 if __name__ == "__main__":
-    add_event(f"Dashboard started on :{WEB_PORT} -> node {NODE_HOST}:{NODE_PORT}")
+    threading.Thread(target=release_watcher_loop, daemon=True).start()
+    add_event(f"Dashboard started on :{WEB_PORT} -> node {NODE_HOST}:{NODE_PORT} (watching {GITHUB_REPO})")
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", WEB_PORT), Handler)
     srv.serve_forever()

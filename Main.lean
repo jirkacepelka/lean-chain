@@ -176,14 +176,74 @@ def runBlackBoxDemo : IO UInt32 := do
 
 /-! ### Full P2P Validator & Archive Node (TCP/VPN Gossip + Proof of Storage) -/
 
+structure UpgradeTracker where
+  plan  : Option UpgradePlan := none
+  votes : Array UpgradeVote := #[]
+
+def upgradeApprovedStake (cs : ConsensusState) (ut : UpgradeTracker) : Nat :=
+  match ut.plan with
+  | none => 0
+  | some p =>
+    let matching := ut.votes.filter (fun v =>
+      v.version == p.version && v.targetHeight == p.targetHeight && verifyUpgradeVote v)
+    -- Deduplicate by validator pubKey and sum active bonded stake
+    let unique := matching.foldl (init := (#[] : Array UpgradeVote)) fun acc v =>
+      if acc.any (fun e => e.validator == v.validator) then acc else acc.push v
+    unique.foldl (init := 0) fun acc v =>
+      acc + getActiveValidatorStake cs.validatorSet v.validator cs.config.minValidatorStake
+
+def upgradeQuorumMet (cs : ConsensusState) (ut : UpgradeTracker) : Bool :=
+  let tot := activeTotalStake cs.validatorSet cs.config.minValidatorStake
+  tot > 0 && upgradeApprovedStake cs ut ≥ requiredStakeQuorum tot
+
+def addUpgradeVote (ut : UpgradeTracker) (v : UpgradeVote) : UpgradeTracker :=
+  if !verifyUpgradeVote v then ut
+  else if ut.votes.any (fun e => e.validator == v.validator && e.version == v.version && e.targetHeight == v.targetHeight) then
+    ut
+  else
+    { ut with votes := ut.votes.push v }
+
+def shouldTriggerUpgradeNow (cs : ConsensusState) (ut : UpgradeTracker) : Bool :=
+  match ut.plan with
+  | none => false
+  | some p => cs.softState.height ≥ p.targetHeight && upgradeQuorumMet cs ut
+
+def isWaitingForUpgradeQuorum (cs : ConsensusState) (ut : UpgradeTracker) : Bool :=
+  match ut.plan with
+  | none => false
+  | some p => cs.softState.height ≥ p.targetHeight && !upgradeQuorumMet cs ut
+
+def parseValidatorIndices (s : String) : Array Nat := Id.run do
+  let mut out : Array Nat := #[]
+  for part in s.splitOn "," do
+    if let some idx := part.trimAscii.toString.toNat? then
+      out := out.push idx
+  return out
+
+def writeUpgradeTriggerFile (statePath : String) (p : UpgradePlan) : IO Unit := do
+  let dir := (System.FilePath.mk statePath).parent.getD (System.FilePath.mk "/data")
+  let marker := dir / "upgrade_trigger.json"
+  let content := s!"\{\"version\":\"{p.version}\",\"target_height\":{p.targetHeight},\"download_url\":\"{p.downloadUrl}\",\"sha256\":\"{p.sha256Hex}\"}\n"
+  try
+    IO.FS.writeFile marker content
+  catch _ =>
+    pure ()
+
 def formatNodeStatus
     (mode : NodeMode)
     (cs : ConsensusState)
     (diskBytes : UInt64)
     (peerCount : Nat)
     (storageProofs : UInt64)
-    (blockTimeMs : Nat := 0) : String :=
-  s!"MODE={mode.toString} HEIGHT={cs.softState.height} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} SUPPLY={totalSupply cs.softState cs.validatorSet} ROOT={formatHash (computeStateRoot cs.softState)}"
+    (blockTimeMs : Nat := 0)
+    (nodeVersion : String := "v1.0.0")
+    (ut : UpgradeTracker := {}) : String :=
+  let upgVer := match ut.plan with | some p => p.version | none => "none"
+  let upgH   := match ut.plan with | some p => p.targetHeight | none => 0
+  let upgStk := upgradeApprovedStake cs ut
+  let upgQ   := if upgradeQuorumMet cs ut then 1 else 0
+  let upgW   := if isWaitingForUpgradeQuorum cs ut then 1 else 0
+  s!"VERSION={nodeVersion} MODE={mode.toString} HEIGHT={cs.softState.height} FINALIZED={cs.finalizedHeight} ROUND={cs.softState.round} ACTIVE_VALS={(activeValidators cs.validatorSet cs.config.minValidatorStake).size} STAKE={activeTotalStake cs.validatorSet cs.config.minValidatorStake} NOTES={cs.softState.commitmentCount} DISK_MB={formatDiskMB diskBytes} PEERS={peerCount} STORAGE_PROOFS={storageProofs} BLOCK_TIME_MS={blockTimeMs} UPG_VER={upgVer} UPG_HEIGHT={upgH} UPG_STAKE={upgStk} UPG_QUORUM={upgQ} UPG_WAITING={upgW} SUPPLY={totalSupply cs.softState cs.validatorSet} ROOT={formatHash (computeStateRoot cs.softState)}"
 
 def pushRecentBlock (buf : Array Block) (blk : Block) (cap : Nat := 1024) : Array Block :=
   let next := buf.push blk
@@ -302,6 +362,19 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
     | some p => p
     | none => s!"{archivePath}.state"
 
+  -- Node software version & assigned validator key indices for coordinated >2/3 PoS upgrades
+  let nodeVersion := match (← IO.getEnv "LEANCHAIN_VERSION") with
+    | some v => if v.trimAscii.toString.isEmpty then "v1.0.0" else v.trimAscii.toString
+    | none => "v1.0.0"
+  let localValIndices : Array Nat := match (← IO.getEnv "LEANCHAIN_VALIDATOR_INDICES") with
+    | some s =>
+      let parsed := parseValidatorIndices s
+      if parsed.isEmpty then #[0] else parsed
+    | none =>
+      match mode with
+      | .archive => #[0, 1]
+      | _ => #[2, 3]
+
   let peers : Array (String × UInt16) := match (← IO.getEnv "LEANCHAIN_PEERS") with
     | some s => parsePeers s
     | none => #[]
@@ -313,6 +386,8 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
   let mut txCounter : UInt64 := 1
   let mut storageProofsPassed : UInt64 := 0
   let mut resumedFromDisk : Bool := false
+  let mut ut : UpgradeTracker := {}
+  let mut exitCode : UInt32 := 0
 
   if let some snap ← loadPersistedState statePath then
     cs := {
@@ -339,7 +414,7 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
   IO.println s!"LeanChain P2P {mode.toString} Node listening on {host}:{port}"
   IO.println s!"  Bloom: {actualBloomMB} MiB | Exact Disk Nullifiers: {nfOk} ({nfPath}) | State Snapshot: {if resumedFromDisk then s!"RESUMED (#{cs.softState.height})" else "GENESIS"} ({statePath})"
   IO.println s!"  Peers: {peers.size} | Static Block Time: {blockTimeMs} ms | Epoch: {cs.config.epochBlocks} blocks"
-  IO.println s!"  {formatNodeStatus mode cs disk0 peers.size storageProofsPassed blockTimeMs}"
+  IO.println s!"  {formatNodeStatus mode cs disk0 peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
   (← IO.getStdout).flush
 
   let (templateNote, _) ← mkEncryptedNote keys.bobVk.publicKey 10 "Private P2P transfer"
@@ -389,6 +464,15 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
               pure s!"OK P2P_BLOCK_ACCEPTED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
       let _ ← tcpSendFrame cfd respStr.toUTF8
       tcpClose cfd
+      if shouldTriggerUpgradeNow cs ut then
+        if let some p := ut.plan then
+          stopFlag.set true
+          savePersistedStateAtomic statePath cs txCounter storageProofsPassed
+          writeUpgradeTriggerFile statePath p
+          IO.println s!"[UPGRADE] >2/3 PoS quorum reached at height #{cs.softState.height} -> triggering upgrade to {p.version} (exit 42)"
+          (← IO.getStdout).flush
+          exitCode := 42
+          break
       continue
 
     -- 2. Handle binary P2P BFT Checkpoint Gossip from peer!
@@ -408,6 +492,42 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
               pure s!"OK P2P_CKPT_FINALIZED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
       let _ ← tcpSendFrame cfd respStr.toUTF8
       tcpClose cfd
+      if shouldTriggerUpgradeNow cs ut then
+        if let some p := ut.plan then
+          stopFlag.set true
+          savePersistedStateAtomic statePath cs txCounter storageProofsPassed
+          writeUpgradeTriggerFile statePath p
+          IO.println s!"[UPGRADE] >2/3 PoS quorum reached at height #{cs.softState.height} -> triggering upgrade to {p.version} (exit 42)"
+          (← IO.getStdout).flush
+          exitCode := 42
+          break
+      continue
+
+    -- 2b. Handle binary P2P Coordinated Upgrade Vote from peer!
+    if hasMagic reqBytes "P2P_UPG\x00" then
+      let respStr ← match decodeUpgradeVote reqBytes with
+        | none => pure "ERR P2P_DECODE_UPG_FAILED"
+        | some uv =>
+          if !verifyUpgradeVote uv then
+            pure "ERR P2P_UPG_INVALID_SIG"
+          else
+            -- Track plan if we don't have one yet (or matches our scheduled plan)
+            if ut.plan.isNone then
+              ut := { ut with plan := some { version := uv.version, targetHeight := uv.targetHeight } }
+            ut := addUpgradeVote ut uv
+            let db ← archiveBytesWritten
+            pure s!"OK P2P_UPG_VOTE_ACCEPTED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
+      let _ ← tcpSendFrame cfd respStr.toUTF8
+      tcpClose cfd
+      if shouldTriggerUpgradeNow cs ut then
+        if let some p := ut.plan then
+          stopFlag.set true
+          savePersistedStateAtomic statePath cs txCounter storageProofsPassed
+          writeUpgradeTriggerFile statePath p
+          IO.println s!"[UPGRADE] >2/3 PoS quorum reached at height #{cs.softState.height} -> triggering upgrade to {p.version} (exit 42)"
+          (← IO.getStdout).flush
+          exitCode := 42
+          break
       continue
 
     -- 3. Handle text RPC commands (from Dashboard / CLI / Wallet / Light Node / Ticker)
@@ -431,7 +551,27 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
     let respStr ← match parts with
       | ["STATUS"] =>
         let db ← archiveBytesWritten
-        pure s!"OK {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs}"
+        pure s!"OK {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
+      | "UPGRADE_APPROVE" :: ver :: hStr :: rest =>
+        match hStr.toNat? with
+        | some hNat =>
+          let dlUrl := rest.head?.getD ""
+          let sha := (rest.drop 1).head?.getD ""
+          let targetH := UInt64.ofNat hNat
+          let plan : UpgradePlan := { version := ver, targetHeight := targetH, downloadUrl := dlUrl, sha256Hex := sha }
+          ut := { ut with plan := some plan }
+          for idx in localValIndices do
+            if let some kp := keys.valKps[idx]? then
+              let uv := signUpgradeVote ver targetH ⟨kp.publicKey⟩ kp.secretKey
+              ut := addUpgradeVote ut uv
+              let _ ← gossipToPeersAsync peers (encodeUpgradeVote uv)
+          let db ← archiveBytesWritten
+          pure s!"OK UPGRADE_APPROVED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
+        | none => pure "ERR Invalid target height"
+      | ["UPGRADE_CANCEL"] =>
+        ut := {}
+        let db ← archiveBytesWritten
+        pure s!"OK UPGRADE_CANCELLED {formatNodeStatus mode cs db peers.size storageProofsPassed blockTimeMs nodeVersion ut}"
       | ["RECENT_HEADERS"] =>
         pure (formatRecentHeaders recentBlocks cs.finalizedHeight 25)
       | ["RECENT_HEADERS", nStr] =>
@@ -594,9 +734,20 @@ def runNode (host : String) (port : UInt16) (mode : NodeMode) (archivePath : Str
     let _ ← tcpSendFrame cfd respStr.toUTF8
     tcpClose cfd
 
+    -- Check coordinated on-chain upgrade trigger at exact targetHeight with >2/3 PoS stake quorum!
+    if shouldTriggerUpgradeNow cs ut then
+      if let some p := ut.plan then
+        stopFlag.set true
+        savePersistedStateAtomic statePath cs txCounter storageProofsPassed
+        writeUpgradeTriggerFile statePath p
+        IO.println s!"[UPGRADE] >2/3 PoS quorum reached at height #{cs.softState.height} -> triggering upgrade to {p.version} (exit 42)"
+        (← IO.getStdout).flush
+        exitCode := 42
+        break
+
   archiveClose archiveFd
   tcpClose lfd
-  return 0
+  return exitCode
 
 def runClient (host : String) (port : UInt16) (cmd : String) : IO UInt32 := do
   match ← tcpRequest host port cmd.toUTF8 with

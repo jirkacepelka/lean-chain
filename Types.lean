@@ -554,4 +554,63 @@ def decodeCheckpoint (raw : ByteArray) : Option BftCheckpoint := do
     }
   return { height := height, stateRoot := ⟨sr⟩, blockHash := ⟨bh⟩, votes := votes }
 
+/-! ### Coordinated On-Chain Software Upgrade (>2/3 PoS Stake Consensus) -/
+
+/-- Scheduled protocol upgrade proposal (sourced from GitHub Release manifest). -/
+structure UpgradePlan where
+  version      : String
+  targetHeight : UInt64
+  downloadUrl  : String := ""
+  sha256Hex    : String := ""
+  deriving DecidableEq, Repr
+
+/-- Ed25519-signed validator approval vote for a coordinated upgrade at `targetHeight`. -/
+structure UpgradeVote where
+  version      : String
+  targetHeight : UInt64
+  validator    : PublicKey
+  signature    : Signature
+  deriving DecidableEq, Repr
+
+def upgradeVoteSigningBytes (version : String) (targetHeight : UInt64) : ByteArray :=
+  let vb := version.toUTF8
+  let b := "LEANCHAIN_UPGRADE_VOTE_V1".toUTF8
+  let b := Crypto.pushUInt64LE b (UInt64.ofNat vb.size) ++ vb
+  Crypto.pushUInt64LE b targetHeight
+
+def signUpgradeVote (version : String) (targetHeight : UInt64) (pk : PublicKey) (sk : ByteArray) : UpgradeVote :=
+  {
+    version := version,
+    targetHeight := targetHeight,
+    validator := pk,
+    signature := ⟨Crypto.ed25519Sign (upgradeVoteSigningBytes version targetHeight) sk⟩
+  }
+
+def verifyUpgradeVote (v : UpgradeVote) : Bool :=
+  Crypto.ed25519Verify v.signature.bytes (upgradeVoteSigningBytes v.version v.targetHeight) v.validator.bytes
+
+/-- Binary P2P wire codec for `UpgradeVote` (magic `P2P_UPG\x00`). -/
+def encodeUpgradeVote (v : UpgradeVote) : ByteArray :=
+  let vb := v.version.toUTF8
+  let ba := "P2P_UPG\x00".toUTF8
+  let ba := Crypto.pushUInt64LE ba (UInt64.ofNat vb.size) ++ vb
+  let ba := Crypto.pushUInt64LE ba v.targetHeight
+  let ba := ba ++ v.validator.bytes
+  ba ++ v.signature.bytes
+
+def decodeUpgradeVote (raw : ByteArray) : Option UpgradeVote := do
+  if raw.size < 8 then none
+  if raw.extract 0 8 != "P2P_UPG\x00".toUTF8 then none
+  let r : BinReader := { buf := raw, pos := 8 }
+  let (vb, r)   ← r.readVarBytes
+  let (th, r)   ← r.readUInt64
+  let (pk, r)   ← r.readBytes 32
+  let (sig, _)  ← r.readBytes 64
+  return {
+    version := String.fromUTF8! vb,
+    targetHeight := th,
+    validator := ⟨pk⟩,
+    signature := ⟨sig⟩
+  }
+
 end LeanChain
