@@ -283,11 +283,14 @@ LEAN_EXPORT lean_obj_res lean_archive_open(b_lean_obj_arg path_obj, lean_obj_arg
     handle_t h = CreateFileA(path, GENERIC_WRITE_V, FILE_SHARE_READ_V, NULL,
                              OPEN_ALWAYS_V, FILE_ATTRIBUTE_NORMAL_V, NULL);
     if (h == INVALID_H) return lean_io_result_mk_ok(lean_box_uint64((uint64_t)-1));
-    SetFilePointer(h, 0, NULL, FILE_END_V);
+    uint32_t end_pos = SetFilePointer(h, 0, NULL, FILE_END_V);
+    if (end_pos != (uint32_t)-1) g_disk_bytes_written = (uint64_t)end_pos;
     return lean_io_result_mk_ok(lean_box_uint64((uint64_t)(uintptr_t)h));
 #else
     int fd = open(path, O_WRONLY_V | O_CREAT_V | O_APPEND_V, 0644);
     if (fd < 0) return lean_io_result_mk_ok(lean_box_uint64((uint64_t)-1));
+    int64_t end_pos = lseek(fd, 0, 2 /* SEEK_END */);
+    if (end_pos > 0) g_disk_bytes_written = (uint64_t)end_pos;
     return lean_io_result_mk_ok(lean_box_uint64((uint64_t)fd));
 #endif
 }
