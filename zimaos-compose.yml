@@ -1,19 +1,9 @@
 name: leanchain
-networks:
-  leanchain-p2p:
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 172.28.0.0/24
-
 services:
   leanchain-archive:
     image: ghcr.io/jirkacepelka/lean-chain:latest
     container_name: leanchain-archive
     restart: unless-stopped
-    networks:
-      leanchain-p2p:
-        ipv4_address: 172.28.0.10
     ports:
       - "18080:8080"  # Archive Node Web GUI
       - "19001:9001"  # Archive Node P2P + TCP RPC
@@ -22,9 +12,12 @@ services:
     environment:
       - LEANCHAIN_MODE=archive
       - LEANCHAIN_BLOOM_MB=2048
+      - LEANCHAIN_BLOCK_TIME_MS=1000
+      - LEANCHAIN_CHECKPOINT_INTERVAL=10
+      - LEANCHAIN_STORAGE_INTERVAL=50
       - LEANCHAIN_ARCHIVE_FILE=/data/archive.bin
       - LEANCHAIN_NF_FILE=/data/nullifiers.bin
-      - LEANCHAIN_PEERS=172.28.0.11:9001
+      - LEANCHAIN_PEERS=192.168.0.98:19002
       - LEANCHAIN_NODE_HOST=127.0.0.1
       - LEANCHAIN_NODE_PORT=9001
       - LEANCHAIN_WEB_PORT=8080
@@ -46,9 +39,6 @@ services:
     image: ghcr.io/jirkacepelka/lean-chain:latest
     container_name: leanchain-stateless
     restart: unless-stopped
-    networks:
-      leanchain-p2p:
-        ipv4_address: 172.28.0.11
     ports:
       - "18081:8080"  # Stateless Validator Web GUI
       - "19002:9001"  # Stateless Validator P2P + TCP RPC
@@ -57,8 +47,9 @@ services:
     environment:
       - LEANCHAIN_MODE=stateless
       - LEANCHAIN_BLOOM_MB=2048
+      - LEANCHAIN_BLOCK_TIME_MS=0
       - LEANCHAIN_NF_FILE=/data/nullifiers.bin
-      - LEANCHAIN_PEERS=172.28.0.10:9001
+      - LEANCHAIN_PEERS=192.168.0.98:19001
       - LEANCHAIN_NODE_HOST=127.0.0.1
       - LEANCHAIN_NODE_PORT=9001
       - LEANCHAIN_WEB_PORT=8080
@@ -80,11 +71,11 @@ x-casaos:
     - amd64
   main: leanchain-archive
   title:
-    en_us: LeanChain ($LEAN) P2P Network
+    en_us: LeanChain ($LEAN) P2P PoS
   tagline:
-    en_us: Full P2P Private Blockchain (Archive + Stateless + Proof of Storage)
+    en_us: Synchronized P2P PoS Private Blockchain (Archive + Stateless)
   description:
-    en_us: Synchronized P2P Lean 4 private blockchain with exact disk-backed nullifier store (0% false positives), 2 GB Bloom filter, Proof of Storage challenges, and live Web Dashboard GUI.
+    en_us: Synchronized P2P Lean 4 PoS private blockchain with exact disk-backed nullifier store (0% false positives), 2 GB Bloom filter, Proof of Storage challenges, and live Web Dashboard GUI.
   port_map: "18080"
   scheme: http
   index: /
