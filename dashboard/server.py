@@ -2524,8 +2524,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             aid, w, _ = get_active_wallet()
             book = load_dex_book()
             open_orders = [o for o in book["orders"] if o.get("status") == "open" and o.get("pair") == pair]
-            pub_bids = sorted([o for o in open_orders if o.get("visibility") == "public" and o.get("side") == "buy"], key=lambda x: float(x["price"]), reverse=True)
-            pub_asks = sorted([o for o in open_orders if o.get("visibility") == "public" and o.get("side") == "sell"], key=lambda x: float(x["price"]))
+            def _public_order_view(o):
+                return {
+                    "id": o["id"],
+                    "pair": o["pair"],
+                    "side": o["side"],
+                    "visibility": "public",
+                    "price": o["price"],
+                    "base_amount": o["base_amount"],
+                    "quote_amount": o["quote_amount"],
+                    "order_bond_usdc": o.get("order_bond_usdc", from_micro(DEX_ORDER_BOND_MICRO)),
+                    "commitment": o.get("commitment"),
+                    "created_at": o.get("created_at"),
+                }
+            pub_bids = [_public_order_view(o) for o in sorted([o for o in open_orders if o.get("visibility") == "public" and o.get("side") == "buy"], key=lambda x: float(x["price"]), reverse=True)]
+            pub_asks = [_public_order_view(o) for o in sorted([o for o in open_orders if o.get("visibility") == "public" and o.get("side") == "sell"], key=lambda x: float(x["price"]))]
             dark_pool = [{
                 "id": o["id"],
                 "pair": o["pair"],
