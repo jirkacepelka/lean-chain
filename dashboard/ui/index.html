@@ -518,7 +518,7 @@ header .wrap.bar nav{margin-right:auto}
 .walletTile .sub{flex-wrap:wrap;gap:4px}
 .walletTile button{font-size:13px;padding:7px 12px;border-radius:12px}
 .walletTile #claim{background:none;border-color:transparent;padding:4px 8px;font-size:12px}
-.transferActions{display:flex;gap:9px;margin-top:22px;max-width:380px}
+.transferActions{display:flex;gap:9px;margin-top:22px;max-width:520px;flex-wrap:wrap}
 #walletBody .transferActions button{flex:1;justify-content:center;min-height:42px;border-radius:13px;padding:9px 8px}
 .txDetail{display:grid;gap:32px;min-width:0;margin:6px 0 40px}
 .txSummary{display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap}
@@ -3720,6 +3720,142 @@ function renderSeedGrid(mnemonic){
  const words=String(mnemonic||'').trim().split(/\s+/).filter(Boolean)
  return `<div class="seedGrid">${words.map((w,i)=>`<span class="seedWord"><i>${i+1}.</i>${esc(w)}</span>`).join('')}</div>`
 }
+function fmtInterval(blocks,btMs=50){
+ const sec=Math.round((blocks*(btMs||50))/1000)
+ if(sec<60)return `Every ${blocks.toLocaleString()} blocks (~${sec}s)`
+ if(sec<3600)return `Every ${blocks.toLocaleString()} blocks (~${Math.round(sec/60)}m)`
+ if(sec<86400)return `Every ${blocks.toLocaleString()} blocks (~${Math.round(sec/3600)}h)`
+ return `Every ${blocks.toLocaleString()} blocks (~${Math.round(sec/86400)}d)`
+}
+async function subscriptionsPage(){
+ const g=generation
+ workflow('Subscriptions & Scheduled Payments',`<p class="muted">Automate recurring private USDC payments (e.g. Spotify, SaaS, payroll). Every installment produces a cryptographically verifiable <strong>Merchant Receipt</strong> bound to the exact invoice/account — without exposing your wallet.</p>
+ <div id="subsListWrap" class="stack">Loading subscriptions…</div>
+ <h3>New Recurring Subscription / Payment</h3>
+ <form id="subCreateForm" class="stack" autocomplete="off">
+  <div class="fields">
+   ${field('merchant_name','Merchant / Label','placeholder="e.g. Spotify Premium" required maxlength="80"')}
+   ${field('invoice_ref','Invoice / Account Reference','placeholder="e.g. spotify:acct-8492:pro" required maxlength="120"')}
+  </div>
+  ${field('recipient','Recipient 0zk Address','placeholder="0zk1..." required pattern="0zk1[0-9a-fA-F]{16,96}"')}
+  <div class="fields">
+   ${field('amount_usdc','Amount per Installment (USDC)','type="number" step="0.0001" min="0.0001" value="0.05" required')}
+   <label>Frequency<select name="interval_blocks">
+    <option value="200">Every 200 blocks (~10s · Live Demo)</option>
+    <option value="1200">Every 1,200 blocks (~1 min)</option>
+    <option value="72000">Every 72,000 blocks (~1 hour)</option>
+    <option value="1728000">Every 1,728,000 blocks (~1 day)</option>
+    <option value="51840000">Every 51,840,000 blocks (~30 days)</option>
+   </select></label>
+  </div>
+  <div class="fields">
+   ${field('max_runs','Max Installments (0 = ongoing)','type="number" min="0" value="3"')}
+   <label style="display:flex;align-items:center;gap:8px;padding-top:24px"><input type="checkbox" name="execute_now" checked> Pay installment #1 immediately</label>
+  </div>
+  <div class="row"><button class="primary" type="submit" id="subCreateBtn">Create Recurring Payment</button><button type="button" id="fillSelfSub">Use my 0zk address (demo)</button></div>
+ </form>
+ <h3>Merchant Receipt Verifier (Payee View)</h3>
+ <p class="muted">Paste any subscription receipt JSON to cryptographically verify that a specific invoice/account was paid on LeanChain — without revealing the payer's wallet.</p>
+ <form id="rcptVerifyForm" class="stack" autocomplete="off">
+  <label>Receipt JSON<textarea name="receipt" id="rcptInput" rows="4" placeholder='{"receipt_id":"rcpt_...","invoice_ref":"spotify:acct-8492:pro",...}' style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-family:ui-monospace,monospace;font-size:12px"></textarea></label>
+  <div class="fields">
+   ${field('expected_invoice_ref','Expected Invoice / Account Ref (optional)','placeholder="spotify:acct-8492:pro"')}
+   ${field('min_amount_usdc','Minimum Amount (USDC, optional)','type="number" step="0.0001" min="0" placeholder="0.05"')}
+  </div>
+  <button type="submit" id="rcptVerifyBtn">Verify Merchant Receipt</button>
+  <div id="rcptVerifyOut"></div>
+ </form>`)
+ $('fillSelfSub').onclick=()=>{const f=$('subCreateForm');if(f&&activeShielded())f.elements.recipient.value=activeShielded()}
+ async function loadSubs(){
+  const d=await api('subscriptions')
+  if(g!==generation)return
+  const list=d.subscriptions||[]
+  const wrap=$('subsListWrap')
+  if(!wrap)return
+  if(!list.length){wrap.innerHTML='<p class="muted">No scheduled payments yet. Create one below to test verifiable recurring invoices.</p>';return}
+  wrap.innerHTML=list.map(s=>{
+   const stCls=s.status==='active'?'ok':s.status==='completed'?'ok':'wait'
+   const progress=s.max_runs>0?`${s.paid_count} / ${s.max_runs} paid`:`${s.paid_count} paid`
+   const nextTxt=s.status==='active'?`Next in ${Number(s.blocks_until_next||0).toLocaleString()} blocks (#${Number(s.next_height||0).toLocaleString()})`:s.status
+   const rcpts=s.receipts||[]
+   return `<div class="valRow" style="flex-direction:column;align-items:stretch;gap:10px;cursor:default;border:1px solid var(--line);border-radius:14px;padding:14px 16px">
+    <div class="between" style="flex-wrap:wrap;gap:10px">
+     <div>
+      <div class="valName">${esc(s.merchant_name||s.invoice_ref)} <span class="tag ${stCls}">${esc(s.status)}</span></div>
+      <div class="valSub">Invoice: <code>${esc(s.invoice_ref)}</code> · To: <code>${esc(short(s.recipient))}</code></div>
+      <div class="valSub">${esc(fmtInterval(s.interval_blocks,d.block_time_ms))} · ${esc(progress)} · ${esc(nextTxt)}</div>
+     </div>
+     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+      <div class="valPower" style="display:flex;align-items:center;gap:5px">${coin}${num(s.amount_usdc,4)} USDC</div>
+      ${['active','paused','paused_insufficient_funds'].includes(s.status)?`<button type="button" data-sub-toggle="${esc(s.id)}">${s.status==='active'?'Pause':'Resume'}</button><button type="button" data-sub-cancel="${esc(s.id)}">Cancel</button>`:''}
+     </div>
+    </div>
+    ${rcpts.length?`<div class="stack" style="gap:6px;padding-top:6px;border-top:1px solid var(--line)">
+     <small class="muted">Verifiable Merchant Receipts (${rcpts.length}):</small>
+     ${rcpts.slice(0,5).map((r,idx)=>`<div class="between" style="font-size:12px;gap:8px;flex-wrap:wrap">
+      <span>Installment <strong>#${r.installment_no}</strong> · ${num(r.amount_usdc,4)} USDC · Block #${Number(r.paid_height||0).toLocaleString()} → valid until #${Number(r.valid_until_height||0).toLocaleString()}</span>
+      <span class="row" style="gap:6px">
+       <button type="button" class="tiny" data-copy-rcpt="${esc(s.id)}:${idx}">Copy Receipt</button>
+       <button type="button" class="tiny" data-test-rcpt="${esc(s.id)}:${idx}">Verify</button>
+      </span>
+     </div>`).join('')}
+    </div>`:''}
+   </div>`
+  }).join('')
+  wrap.querySelectorAll('[data-sub-toggle]').forEach(b=>b.onclick=()=>action(b,async()=>{await api('subscriptions/toggle',{id:b.dataset.subToggle});await loadSubs()},'modalError'))
+  wrap.querySelectorAll('[data-sub-cancel]').forEach(b=>b.onclick=()=>action(b,async()=>{await api('subscriptions/cancel',{id:b.dataset.subCancel});await loadSubs()},'modalError'))
+  wrap.querySelectorAll('[data-copy-rcpt]').forEach(b=>b.onclick=()=>{
+   const [sid,idx]=b.dataset.copyRcpt.split(':')
+   const sub=list.find(x=>x.id===sid);const r=sub?.receipts?.[Number(idx)]
+   if(r){navigator.clipboard?.writeText(JSON.stringify(r));toast('Verifiable Merchant Receipt copied.')}
+  })
+  wrap.querySelectorAll('[data-test-rcpt]').forEach(b=>b.onclick=()=>{
+   const [sid,idx]=b.dataset.testRcpt.split(':')
+   const sub=list.find(x=>x.id===sid);const r=sub?.receipts?.[Number(idx)]
+   if(r){$('rcptInput').value=JSON.stringify(r,null,2);$('rcptVerifyForm').elements.expected_invoice_ref.value=r.invoice_ref;$('rcptVerifyForm').scrollIntoView({behavior:'smooth'});$('rcptVerifyForm').requestSubmit()}
+  })
+ }
+ await loadSubs()
+ const subPoll=setInterval(()=>{if(g!==generation){clearInterval(subPoll);return}loadSubs().catch(()=>{})},4000)
+ $('subCreateForm').onsubmit=e=>{
+  e.preventDefault()
+  action(e.submitter,async()=>{
+   const fd=Object.fromEntries(new FormData($('subCreateForm')))
+   await api('subscriptions/create',{
+    merchant_name:fd.merchant_name,
+    invoice_ref:fd.invoice_ref,
+    recipient:fd.recipient,
+    amount_usdc:Number(fd.amount_usdc),
+    interval_blocks:Number(fd.interval_blocks),
+    max_runs:Number(fd.max_runs||0),
+    execute_now:$('subCreateForm').elements.execute_now.checked,
+   })
+   toast('Recurring payment created.')
+   await loadSubs()
+  },'modalError')
+ }
+ $('rcptVerifyForm').onsubmit=e=>{
+  e.preventDefault()
+  action(e.submitter,async()=>{
+   const fd=Object.fromEntries(new FormData($('rcptVerifyForm')))
+   const res=await api('subscriptions/verify-receipt',{
+    receipt:fd.receipt,
+    expected_invoice_ref:fd.expected_invoice_ref||'',
+    min_amount_usdc:Number(fd.min_amount_usdc||0),
+   })
+   const out=$('rcptVerifyOut')
+   if(res.valid){
+    out.innerHTML=`<div class="notice ok" style="padding:12px 14px;border-radius:12px;border:1px solid var(--jade);background:var(--mint)">
+     <strong>✓ Verified On-Chain Invoice Payment</strong><br>
+     Invoice: <code>${esc(res.invoice_ref)}</code> · Installment <strong>#${res.installment_no}</strong> · <strong>${num(res.amount_usdc,4)} USDC</strong><br>
+     Status: <strong>${res.subscription_active_now?'Active Subscription Period':'Period Expired'}</strong> (valid until block #${Number(res.valid_until_height||0).toLocaleString()}, ${Number(res.blocks_remaining||0).toLocaleString()} blocks left) · TX: <code>${esc(short(res.tx_id))}</code>
+    </div>`
+   }else{
+    out.innerHTML=`<div class="notice error">✗ Receipt Verification Failed: ${esc(res.reason||res.error||'Invalid receipt')}</div>`
+   }
+  },'modalError')
+ }
+}
 function securityPage(){
  const g=generation
  workflow('Security & Keys',`<p>${esc(wallet.account_name)} · ${esc(short(activeShielded()))}</p>
@@ -3808,7 +3944,7 @@ function walletPage(){
  <div id="walletBody" hidden>
  <div class="walletHero">
   <div><small class="muted">Available Balance</small><div class="big">${coin}<span id="balance">—</span><small>USDC</small></div>
-   <div class="transferActions"><button class="primary" data-op="send">${icon('send')}Send</button><button id="receive">${icon('receive')}Receive</button><button data-op="bridge">${icon('bridge')}Bridge</button></div>
+   <div class="transferActions"><button class="primary" data-op="send">${icon('send')}Send</button><button id="receive">${icon('receive')}Receive</button><button data-op="bridge">${icon('bridge')}Bridge</button><a class="button" href="#wallet/subscriptions" style="flex:1;justify-content:center;min-height:42px;border-radius:13px;padding:9px 10px;border:1px solid var(--line);background:var(--paper);color:var(--ink)">Subscriptions</a></div>
   </div>
   <div>
    <section class="walletTile" aria-label="Staking">
@@ -4433,6 +4569,7 @@ async function walletFlow(op,vid){
  if(g!==generation)return
  wallet=w;renderCctpDock(w)
  if(op==='security')return securityPage()
+ if(op==='subscriptions')return subscriptionsPage()
  if(op==='history'){
  const t=w.history[Number(route.split('/')[2])]
  if(!t)throw Error('History entry unavailable.')
@@ -4455,7 +4592,7 @@ function navigate(){
  if(popupLink)history.replaceState(null,'','#wallet')
  const requested=popupLink?'wallet':rawReq==='setup'?'settings':rawReq.replace(/^explorer\/tx\//,'tx/')
  const detail=requested.match(/^(block|validator|tx)\/([^/]+)$/)
- const sub=requested.match(/^wallet\/(security(?:\/add)?|history\/\d+)$/)
+ const sub=requested.match(/^wallet\/(subscriptions|security(?:\/add)?|history\/\d+)$/)
  route=detail||sub||Object.hasOwn(pages,requested)?requested:'node'
  document.body.classList.toggle('wallet',route==='wallet')
  const explorer=route.startsWith('explorer')||!!detail,key=detail?({block:'explorer/blocks',validator:'explorer/nodes',tx:'explorer/txs'})[detail[1]]:sub?'wallet':route

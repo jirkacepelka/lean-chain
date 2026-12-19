@@ -49,8 +49,211 @@ ADMIN_AUTH_PATH = os.path.join(DATA_DIR, "admin_auth.json")
 SESSION_SECRET_PATH = os.path.join(DATA_DIR, ".session_secret")
 SEEN_P2P_PATH = os.path.join(DATA_DIR, "seen_p2p_notes.json")
 WALLET_JOURNAL_PATH = os.path.join(DATA_DIR, "wallet_journal.jsonl")
+SUBSCRIPTIONS_PATH = os.path.join(DATA_DIR, "subscriptions.json")
 UNBONDING_EPOCHS = 10
 P2P_NETWORK_KEY = os.environ.get("LEANCHAIN_P2P_KEY", f"leanchain-p2p-v1:{NETWORK_ID}")
+_subs_lock = threading.Lock()
+
+
+def invoice_hash_hex(invoice_ref: str) -> str:
+    return "0x" + hashlib.sha256(f"LC_INVOICE_V1:{invoice_ref.strip()}".encode("utf-8")).hexdigest()
+
+
+def sign_merchant_receipt(rcpt: dict) -> str:
+    msg = (
+        f"{NETWORK_ID}|RCPT_V1|{rcpt.get('receipt_id','')}|{rcpt.get('subscription_id','')}|"
+        f"{rcpt.get('invoice_hash','')}|{rcpt.get('recipient','')}|{int(rcpt.get('installment_no',0))}|"
+        f"{int(rcpt.get('amount_micro',0))}|{rcpt.get('tx_id','')}|{int(rcpt.get('paid_height',0))}|"
+        f"{int(rcpt.get('valid_until_height',0))}"
+    )
+    return hmac.new(P2P_NETWORK_KEY.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def verify_merchant_receipt_obj(rcpt: dict, expected_invoice_ref: str = "", expected_recipient: str = "", min_amount_usdc: float = 0.0, current_height: int = 0) -> dict:
+    if not isinstance(rcpt, dict):
+        return {"ok": False, "valid": False, "error": "Receipt must be a JSON object."}
+    inv_ref = str(rcpt.get("invoice_ref") or "").strip()
+    inv_h = str(rcpt.get("invoice_hash") or "").strip().lower()
+    if not inv_ref or inv_h != invoice_hash_hex(inv_ref).lower():
+        return {"ok": True, "valid": False, "reason": "Invoice hash mismatch (receipt does not match invoice_ref)."}
+    if expected_invoice_ref and inv_ref != expected_invoice_ref.strip():
+        return {"ok": True, "valid": False, "reason": f"Receipt is for invoice '{inv_ref}', not '{expected_invoice_ref.strip()}'."}
+    rec = str(rcpt.get("recipient") or "").strip()
+    if expected_recipient and rec.lower() != expected_recipient.strip().lower():
+        return {"ok": True, "valid": False, "reason": "Recipient address mismatch."}
+    amt_m = int(rcpt.get("amount_micro", 0))
+    if amt_m < to_micro(min_amount_usdc):
+        return {"ok": True, "valid": False, "reason": f"Paid amount {from_micro(amt_m)} USDC is below required {min_amount_usdc} USDC."}
+    expected_sig = sign_merchant_receipt(rcpt)
+    sig = str(rcpt.get("proof_sig") or "").strip().lower()
+    if not sig or not hmac.compare_digest(sig, expected_sig):
+        return {"ok": True, "valid": False, "reason": "Invalid cryptographic receipt signature."}
+    tx_id = str(rcpt.get("tx_id") or "").strip()
+    tx_found = any(t.get("tx_id") == tx_id for t in load_tx_index())
+    valid_until = int(rcpt.get("valid_until_height", 0))
+    active_now = (current_height < valid_until) if (current_height > 0 and valid_until > 0) else True
+    return {
+        "ok": True,
+        "valid": True,
+        "on_chain_indexed": tx_found,
+        "subscription_active_now": active_now,
+        "invoice_ref": inv_ref,
+        "merchant_name": rcpt.get("merchant_name") or "",
+        "installment_no": int(rcpt.get("installment_no", 0)),
+        "amount_usdc": from_micro(amt_m),
+        "paid_height": int(rcpt.get("paid_height", 0)),
+        "valid_until_height": valid_until,
+        "blocks_remaining": max(0, valid_until - current_height) if current_height > 0 else 0,
+        "tx_id": tx_id,
+    }
+
+
+def load_subscriptions() -> list:
+    with _subs_lock:
+        if os.path.exists(SUBSCRIPTIONS_PATH):
+            try:
+                data = json.load(open(SUBSCRIPTIONS_PATH, "r", encoding="utf-8"))
+                if isinstance(data, list):
+                    return data
+            except Exception:
+                pass
+        return []
+
+
+def save_subscriptions(subs: list):
+    with _subs_lock:
+        _write_private_file(SUBSCRIPTIONS_PATH, json.dumps(subs, indent=2))
+
+
+def execute_due_subscriptions_once(cur_height: int, cur_epoch: int) -> int:
+    if cur_height <= 0:
+        return 0
+    subs = load_subscriptions()
+    if not subs:
+        return 0
+    _, cfg = load_node_config()
+    if is_light_client_mode(cfg):
+        return 0
+    executed = 0
+    changed = False
+    fee_m = to_micro(max(0.0001, float((cfg.get("pos") or {}).get("min_fee_usdc", 0.001))))
+    for sub in subs:
+        if sub.get("status") != "active":
+            continue
+        if cur_height < int(sub.get("next_height", 0)):
+            continue
+        max_runs = int(sub.get("max_runs", 0))
+        paid_cnt = int(sub.get("paid_count", 0))
+        if max_runs > 0 and paid_cnt >= max_runs:
+            sub["status"] = "completed"
+            changed = True
+            continue
+        amt_m = int(sub.get("amount_micro", 0))
+        if amt_m <= 0:
+            continue
+        acc_id = sub.get("account_id") or "default"
+        st = load_account_store()
+        if acc_id == "default":
+            w = load_wallet()
+        else:
+            w = next((a for a in (st.get("accounts") or []) if a.get("id") == acc_id), None)
+        if not w:
+            sub["status"] = "paused_missing_account"
+            changed = True
+            continue
+        avail_m = to_micro(w.get("usdc_balance", 0.0))
+        if avail_m < amt_m + fee_m:
+            sub["status"] = "paused_insufficient_funds"
+            sub["last_error"] = "Insufficient USDC balance for scheduled installment."
+            changed = True
+            add_event(f"SUBSCRIPTION PAUSED ({sub.get('merchant_name') or sub.get('invoice_ref')}): insufficient balance")
+            continue
+        try:
+            resp = tcp_rpc(f"SEND {amt_m}")
+            kv_r = parse_kv(resp)
+            if not kv_r.get("ok"):
+                continue
+            paid_h = int(kv_r.get("HEIGHT", str(cur_height)) or str(cur_height))
+            rec = sub["recipient"]
+            inv_ref = sub["invoice_ref"]
+            merch = sub.get("merchant_name") or inv_ref
+            inst_no = paid_cnt + 1
+            interval = max(20, int(sub.get("interval_blocks", 200)))
+            valid_until = paid_h + interval
+            w["usdc_balance"] = from_micro(avail_m - amt_m - fee_m)
+            w["fee_pool_usdc"] = from_micro(to_micro(w.get("fee_pool_usdc", 0.0)) + fee_m)
+            w["total_fees_collected_usdc"] = from_micro(to_micro(w.get("total_fees_collected_usdc", 0.0)) + fee_m)
+            memo = f"Sub #{inst_no} · {merch} ({inv_ref})"
+            entry = record_blackbox_tx(w, "send", from_micro(amt_m), rec, paid_h, f"Subscription #{inst_no} Paid", memo, fee_usdc=from_micro(fee_m))
+            append_wallet_journal(acc_id, entry["tx_id"], "scheduled_payment", 0, -(amt_m + fee_m), height=paid_h, epoch=cur_epoch, meta={"subscription_id": sub["id"], "invoice_ref": inv_ref, "installment_no": inst_no})
+            save_active_wallet(acc_id, w, st)
+            tx_vk = derive_tx_viewing_key(w["viewing_key"], entry["tx_id"])
+            rcpt = {
+                "receipt_id": "rcpt_" + secrets.token_hex(8),
+                "subscription_id": sub["id"],
+                "merchant_name": merch,
+                "invoice_ref": inv_ref,
+                "invoice_hash": sub.get("invoice_hash") or invoice_hash_hex(inv_ref),
+                "recipient": rec,
+                "installment_no": inst_no,
+                "amount_micro": amt_m,
+                "amount_usdc": from_micro(amt_m),
+                "tx_id": entry["tx_id"],
+                "tx_viewing_key": tx_vk,
+                "paid_height": paid_h,
+                "valid_until_height": valid_until,
+                "paid_at": time.strftime("%H:%M:%S"),
+            }
+            rcpt["proof_sig"] = sign_merchant_receipt(rcpt)
+            sub.setdefault("receipts", []).insert(0, rcpt)
+            sub["receipts"] = sub["receipts"][:50]
+            sub["paid_count"] = inst_no
+            sub["total_paid_micro"] = int(sub.get("total_paid_micro", 0)) + amt_m
+            sub["total_paid_usdc"] = from_micro(sub["total_paid_micro"])
+            sub["last_paid_height"] = paid_h
+            sub["next_height"] = valid_until
+            sub["last_error"] = ""
+            if max_runs > 0 and inst_no >= max_runs:
+                sub["status"] = "completed"
+            p2p_note = sign_p2p_envelope({
+                "tx_id": entry["tx_id"],
+                "recipient": rec,
+                "amount_usdc": from_micro(amt_m),
+                "memo": memo,
+                "height": paid_h,
+                "time": entry["time"],
+                "merchant_receipt": rcpt,
+            })
+            store_p2p_note(p2p_note)
+            w0 = load_wallet()
+            if credit_incoming_note(w0, p2p_note, paid_h):
+                save_wallet(w0)
+            for i_a, acc in enumerate(st.get("accounts") or []):
+                if credit_incoming_note(acc, p2p_note, paid_h):
+                    st["accounts"][i_a] = acc
+                    save_account_store(st)
+            relay_p2p_note_async(p2p_note, cfg)
+            add_event(f"SUBSCRIPTION #{inst_no} PAID {from_micro(amt_m)} USDC -> {merch} ({inv_ref}) @ #{paid_h}")
+            executed += 1
+            changed = True
+        except Exception:
+            continue
+    if changed:
+        save_subscriptions(subs)
+    return executed
+
+
+def scheduled_payments_loop():
+    while True:
+        try:
+            st = parse_kv(tcp_rpc("STATUS"))
+            if st.get("ok"):
+                h = int(st.get("HEIGHT", "0") or "0")
+                ep = int(st.get("EPOCH", "0") or "0")
+                execute_due_subscriptions_once(h, ep)
+        except Exception:
+            pass
+        time.sleep(2.0)
 
 
 def to_micro(val) -> int:
@@ -1852,6 +2055,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "incoming_transfers": [h for h in w.get("history", [])[:15] if h.get("kind") == "deposit" and ("0zk" in str(h.get("target", "")) or "Příchozí" in str(h.get("target", "")) or "Incoming" in str(h.get("target", "")))],
                 "history": w.get("history", [])[:30],
             })
+        elif parsed.path == "/api/subscriptions":
+            aid, w, _ = get_active_wallet()
+            try:
+                node_st = parse_kv(tcp_rpc("STATUS"))
+                cur_h = int(node_st.get("HEIGHT", "0") or "0")
+                bt_ms = int(node_st.get("BLOCK_TIME_MS", "50") or "50")
+            except Exception:
+                cur_h = 0
+                bt_ms = 50
+            all_subs = load_subscriptions()
+            my_subs = []
+            received_rcpts = []
+            my_addr = (w.get("shielded_address") or "").lower()
+            for s in all_subs:
+                if (s.get("account_id") or "default") == aid:
+                    sc = dict(s)
+                    nxt = int(s.get("next_height", 0))
+                    sc["blocks_until_next"] = max(0, nxt - cur_h) if (cur_h > 0 and s.get("status") == "active") else 0
+                    my_subs.append(sc)
+                if my_addr and str(s.get("recipient") or "").lower() == my_addr:
+                    for r in (s.get("receipts") or [])[:15]:
+                        received_rcpts.append(r)
+            self._json({
+                "ok": True,
+                "current_height": cur_h,
+                "block_time_ms": bt_ms,
+                "subscriptions": my_subs,
+                "received_receipts": received_rcpts[:30],
+            })
         elif parsed.path == "/api/p2p/snapshot":
             import base64, glob
             cands = [os.environ.get("LEANCHAIN_STATE_FILE", ""), os.path.join(DATA_DIR, "archive.bin.state")] + sorted(glob.glob(os.path.join(DATA_DIR, "*.state")))
@@ -2010,8 +2242,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not rate_limit_ok(ip, "post", 90, 60.0):
                 return self._json({"ok": False, "error": "Rate limit exceeded."}, 429)
 
-        # Public P2P envelope endpoint & read-only decrypt & login handle their own auth below
-        if parsed.path not in ("/api/p2p/note", "/api/auth/login", "/api/tx/decrypt"):
+        # Public P2P envelope endpoint & read-only decrypt/verify & login handle their own auth below
+        if parsed.path not in ("/api/p2p/note", "/api/auth/login", "/api/tx/decrypt", "/api/subscriptions/verify-receipt"):
             if not self._require_auth_csrf():
                 return
 
@@ -2067,6 +2299,121 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 {"ok": True, "passphrase_set": True, "authenticated": True, "csrf_token": sess["csrf"]},
                 extra_headers=[("Set-Cookie", f"lc_session={sess['sid']}; HttpOnly; SameSite=Strict; Path=/")],
             )
+        elif parsed.path == "/api/subscriptions/verify-receipt":
+            body = self._read_json_body()
+            if body is None:
+                return
+            rcpt = body.get("receipt")
+            if isinstance(rcpt, str):
+                try:
+                    rcpt = json.loads(rcpt)
+                except Exception:
+                    return self._json({"ok": False, "valid": False, "error": "Invalid receipt JSON string."}, 400)
+            try:
+                cur_h = int(parse_kv(tcp_rpc("STATUS")).get("HEIGHT", "0") or "0")
+            except Exception:
+                cur_h = 0
+            res = verify_merchant_receipt_obj(
+                rcpt,
+                expected_invoice_ref=str(body.get("expected_invoice_ref") or ""),
+                expected_recipient=str(body.get("expected_recipient") or ""),
+                min_amount_usdc=float(body.get("min_amount_usdc") or 0.0),
+                current_height=cur_h,
+            )
+            return self._json(res)
+        elif parsed.path == "/api/subscriptions/create":
+            body = self._read_json_body()
+            if body is None:
+                return
+            aid, w, _ = get_active_wallet()
+            rec = str(body.get("recipient") or "").strip()
+            inv_ref = str(body.get("invoice_ref") or "").strip()[:120]
+            merch = str(body.get("merchant_name") or inv_ref).strip()[:80]
+            amt_m = to_micro(body.get("amount_usdc", 0))
+            interval = int(body.get("interval_blocks", 200))
+            max_runs = max(0, int(body.get("max_runs", 12)))
+            execute_now = bool(body.get("execute_now", True))
+            if not re.fullmatch(r"0zk1[0-9a-fA-F]{16,96}", rec):
+                return self._json({"ok": False, "error": "Valid recipient 0zk1… address is required."}, 400)
+            if not inv_ref:
+                return self._json({"ok": False, "error": "Invoice / Account reference is required (e.g. spotify:acct-42)."}, 400)
+            if amt_m <= 0:
+                return self._json({"ok": False, "error": "Amount must be greater than 0 USDC."}, 400)
+            if interval < 20:
+                return self._json({"ok": False, "error": "Interval must be at least 20 blocks (1 epoch)."}, 400)
+            try:
+                node_st = parse_kv(tcp_rpc("STATUS"))
+                cur_h = int(node_st.get("HEIGHT", "0") or "0")
+                cur_ep = int(node_st.get("EPOCH", "0") or "0")
+            except Exception:
+                cur_h, cur_ep = 0, 0
+            sub = {
+                "id": "sub_" + secrets.token_hex(8),
+                "account_id": aid,
+                "merchant_name": merch,
+                "invoice_ref": inv_ref,
+                "invoice_hash": invoice_hash_hex(inv_ref),
+                "recipient": rec,
+                "amount_micro": amt_m,
+                "amount_usdc": from_micro(amt_m),
+                "interval_blocks": interval,
+                "next_height": cur_h if execute_now else (cur_h + interval),
+                "max_runs": max_runs,
+                "paid_count": 0,
+                "total_paid_micro": 0,
+                "total_paid_usdc": 0.0,
+                "status": "active",
+                "created_at": int(time.time()),
+                "receipts": [],
+            }
+            subs = load_subscriptions()
+            subs.insert(0, sub)
+            save_subscriptions(subs)
+            add_event(f"SUBSCRIPTION CREATED: {merch} ({inv_ref}) · {from_micro(amt_m)} USDC every {interval} blocks")
+            if execute_now and cur_h > 0:
+                execute_due_subscriptions_once(cur_h, cur_ep)
+                subs = load_subscriptions()
+                sub = next((x for x in subs if x.get("id") == sub["id"]), sub)
+            return self._json({"ok": True, "subscription": sub})
+        elif parsed.path == "/api/subscriptions/toggle":
+            body = self._read_json_body()
+            if body is None:
+                return
+            sid = str(body.get("id") or "").strip()
+            aid, _, _ = get_active_wallet()
+            subs = load_subscriptions()
+            target = next((s for s in subs if s.get("id") == sid and (s.get("account_id") or "default") == aid), None)
+            if not target:
+                return self._json({"ok": False, "error": "Subscription not found."}, 404)
+            if target.get("status") in ("cancelled", "completed"):
+                return self._json({"ok": False, "error": f"Cannot toggle {target.get('status')} subscription."}, 400)
+            if target.get("status") == "active":
+                target["status"] = "paused"
+            else:
+                try:
+                    cur_h = int(parse_kv(tcp_rpc("STATUS")).get("HEIGHT", "0") or "0")
+                except Exception:
+                    cur_h = 0
+                target["status"] = "active"
+                target["last_error"] = ""
+                if cur_h > 0:
+                    target["next_height"] = max(int(target.get("next_height", 0)), cur_h + int(target.get("interval_blocks", 200)))
+            save_subscriptions(subs)
+            return self._json({"ok": True, "subscription": target})
+        elif parsed.path == "/api/subscriptions/cancel":
+            body = self._read_json_body()
+            if body is None:
+                return
+            sid = str(body.get("id") or "").strip()
+            aid, _, _ = get_active_wallet()
+            subs = load_subscriptions()
+            target = next((s for s in subs if s.get("id") == sid and (s.get("account_id") or "default") == aid), None)
+            if not target:
+                return self._json({"ok": False, "error": "Subscription not found."}, 404)
+            target["status"] = "cancelled"
+            save_subscriptions(subs)
+            add_event(f"SUBSCRIPTION CANCELLED: {target.get('merchant_name') or target.get('invoice_ref')}")
+            return self._json({"ok": True, "subscription": target})
         elif parsed.path == "/api/wallet/accounts/reveal-viewing-key":
             body = self._read_json_body()
             if body is None:
@@ -2686,6 +3033,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 if __name__ == "__main__":
     threading.Thread(target=release_watcher_loop, daemon=True).start()
     threading.Thread(target=follower_watchdog_loop, daemon=True).start()
+    threading.Thread(target=scheduled_payments_loop, daemon=True).start()
     add_event(f"Dashboard started on :{WEB_PORT} -> node {NODE_HOST}:{NODE_PORT} (watching {GITHUB_REPO})")
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", WEB_PORT), Handler)
     srv.serve_forever()

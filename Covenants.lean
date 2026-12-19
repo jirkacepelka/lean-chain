@@ -198,6 +198,8 @@ theorem dex_fill_conserves_both_assets (o : DexOrder) (takerBuyMicro : Nat) (res
 
 structure ScheduledPayment where
   assetId        : AssetId
+  invoiceHash    : Nat
+  installmentNo  : Nat
   amountMicro    : Nat
   keeperFeeMicro : Nat
   intervalBlocks : Nat
@@ -207,20 +209,50 @@ structure ScheduledPayment where
   hook           : PostHook
   deriving Repr, DecidableEq, BEq
 
+/-- Verifiable receipt delivered to the merchant (e.g. Spotify) proving payment for a specific invoice/account
+    without revealing the payer's full wallet balance or unrelated transactions. -/
+structure MerchantReceipt where
+  invoiceHash      : Nat
+  installmentNo    : Nat
+  assetId          : AssetId
+  amountMicro      : Nat
+  paidHeight       : Nat
+  validUntilHeight : Nat
+  deriving Repr, DecidableEq, BEq
+
+/-- Verify that a merchant receipt matches the expected invoice, asset, minimum amount, and is active at `checkHeight`. -/
+def verifyMerchantReceipt (r : MerchantReceipt) (expectedInvoice : Nat) (expectedAsset : AssetId)
+    (minAmount : Nat) (checkHeight : Nat) : Bool :=
+  r.invoiceHash == expectedInvoice &&
+  r.assetId == expectedAsset &&
+  r.amountMicro ≥ minAmount &&
+  checkHeight < r.validUntilHeight
+
 /-- Execute one installment of a scheduled payment if due, funded, and runs remain. -/
 def executeScheduledPayment (p : ScheduledPayment) (currentHeight : Nat) :
-    Option (ScheduledPayment × Nat × Nat × PostHook) :=
+    Option (ScheduledPayment × MerchantReceipt × Nat × PostHook) :=
   let totalCost := p.amountMicro + p.keeperFeeMicro
   if currentHeight < p.nextHeight || p.remainingRuns = 0 || p.intervalBlocks = 0 || p.escrowMicro < totalCost then
     none
   else
+    let nextInstallment := p.installmentNo + 1
+    let validUntil := p.nextHeight + p.intervalBlocks
     let p' : ScheduledPayment := {
       p with
-      nextHeight := p.nextHeight + p.intervalBlocks
+      installmentNo := nextInstallment
+      nextHeight := validUntil
       remainingRuns := p.remainingRuns - 1
       escrowMicro := p.escrowMicro - totalCost
     }
-    some (p', p.amountMicro, p.keeperFeeMicro, p.hook)
+    let receipt : MerchantReceipt := {
+      invoiceHash := p.invoiceHash
+      installmentNo := nextInstallment
+      assetId := p.assetId
+      amountMicro := p.amountMicro
+      paidHeight := currentHeight
+      validUntilHeight := validUntil
+    }
+    some (p', receipt, p.keeperFeeMicro, p.hook)
 
 /-- Theorem 6: A scheduled payment can NEVER execute before `nextHeight`. -/
 theorem scheduled_payment_cannot_trigger_early (p : ScheduledPayment) (currentHeight : Nat)
@@ -228,13 +260,15 @@ theorem scheduled_payment_cannot_trigger_early (p : ScheduledPayment) (currentHe
     executeScheduledPayment p currentHeight = none := by
   simp [executeScheduledPayment, hEarly]
 
-/-- Theorem 7: A scheduled payment strictly conserves escrow (`escrow' + paid + keeperFee = escrow`) and advances schedule. -/
+/-- Theorem 7: A scheduled payment strictly conserves escrow, advances schedule, and binds the merchant receipt to `invoiceHash`. -/
 theorem scheduled_payment_conserves_escrow
-    (p p' : ScheduledPayment) (currentHeight paid keeperFee : Nat) (hk : PostHook)
-    (hOk : executeScheduledPayment p currentHeight = some (p', paid, keeperFee, hk)) :
-    p'.escrowMicro + paid + keeperFee = p.escrowMicro ∧
+    (p p' : ScheduledPayment) (rcpt : MerchantReceipt) (currentHeight keeperFee : Nat) (hk : PostHook)
+    (hOk : executeScheduledPayment p currentHeight = some (p', rcpt, keeperFee, hk)) :
+    p'.escrowMicro + rcpt.amountMicro + keeperFee = p.escrowMicro ∧
     p'.remainingRuns + 1 = p.remainingRuns ∧
     p'.nextHeight = p.nextHeight + p.intervalBlocks ∧
+    rcpt.invoiceHash = p.invoiceHash ∧
+    rcpt.installmentNo = p.installmentNo + 1 ∧
     hk = p.hook := by
   unfold executeScheduledPayment at hOk
   dsimp only at hOk
@@ -245,7 +279,14 @@ theorem scheduled_payment_conserves_escrow
     obtain ⟨⟨⟨_, hRem⟩, _⟩, hEsc⟩ := hCond
     injection hOk with hEq
     cases hEq
-    refine ⟨by simp only; omega, by simp only; omega, rfl, rfl⟩
+    refine ⟨by simp only; omega, by simp only; omega, rfl, rfl, rfl, rfl⟩
+
+/-- Theorem 8: A merchant receipt can NEVER verify for a different invoice/account (`expectedInvoice ≠ r.invoiceHash`). -/
+theorem merchant_receipt_rejects_wrong_invoice (r : MerchantReceipt) (expectedInvoice : Nat)
+    (expectedAsset : AssetId) (minAmount checkHeight : Nat)
+    (hDiff : r.invoiceHash ≠ expectedInvoice) :
+    verifyMerchantReceipt r expectedInvoice expectedAsset minAmount checkHeight = false := by
+  simp [verifyMerchantReceipt, beq_false_of_ne hDiff]
 
 /-! ## 5. Private Name System (LNS) with Expiring Leases & Stealth Resolution -/
 
