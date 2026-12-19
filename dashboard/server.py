@@ -2280,7 +2280,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if not rate_limit_ok(self._client_ip(), "get", 300, 60.0):
+        if not rate_limit_ok(self._client_ip(), "get", 1800, 60.0):
             return self._json({"ok": False, "error": "Rate limit exceeded."}, 429)
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/" or parsed.path == "/index.html":
