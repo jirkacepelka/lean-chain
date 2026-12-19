@@ -58,7 +58,7 @@ def derive_tx_viewing_key(master_vk: str, tx_id: str) -> str:
     return "txvk_" + hmac.new(master_vk.encode(), tx_id.encode(), hashlib.sha256).hexdigest()
 
 
-def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, height: int, status: str, memo: str = "", nullifier: str = "") -> dict:
+def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, height: int, status: str, memo: str = "", nullifier: str = "", fee_usdc: float = 0.001) -> dict:
     ts = int(time.time())
     nonce = secrets.token_hex(8)
     tx_id = "0x" + hashlib.sha256(f"{kind}:{amount_usdc}:{target}:{height}:{nonce}".encode()).hexdigest()
@@ -83,7 +83,7 @@ def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, heig
         "height": height,
         "timestamp": ts,
         "time": time.strftime("%H:%M:%S"),
-        "fee_usdc": 0.001,
+        "fee_usdc": fee_usdc,
         "commitment": cm,
         "nullifier": nf,
         "ciphertext_hex": ct_hex,
@@ -120,9 +120,12 @@ def load_wallet() -> dict:
                     return json.load(f)
             except Exception:
                 pass
+        phrase = generate_mnemonic_12()
+        address, viewing_key = derive_wallet_from_mnemonic(phrase)
         w = {
-            "shielded_address": "0zk1" + secrets.token_hex(24),
-            "viewing_key": "vk_" + secrets.token_hex(32),
+            "mnemonic": phrase,
+            "shielded_address": address,
+            "viewing_key": viewing_key,
             "usdc_balance": 0.0,
             "staked_usdc": 0.0,
             "fee_pool_usdc": 0.0,
@@ -140,30 +143,28 @@ def load_wallet() -> dict:
         return w
 
 
-BIP39_WORDS = (
-    "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid "
-    "acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult advance "
-    "advice aerobic affair afford afraid again age agent agree ahead aim air airport aisle alarm album "
-    "alcohol alert alien all alley allow almost alone alpha already also alter always amateur amazing among "
-    "amount amused analyst anchor ancient anger angle angry animal ankle announce annual another answer antenna antique "
-    "anxiety any apart apology appear apple approve april arch arctic area arena argue arm armed armor "
-    "army around arrange arrest arrive arrow art artefact artist artwork ask aspect assault asset assist assume "
-    "asthma athlete atom attack attend attitude attract auction audit august aunt author auto autumn average avocado "
-    "avoid awake aware away awesome awful awkward axis baby bachelor bacon badge bag balance balcony ball "
-    "bamboo banana banner bar barely bargain barrel base basic basket battle beach bean beauty because become "
-    "beef before begin behave behind believe below belt bench benefit best betray better between beyond bicycle "
-    "bid bike bind biology bird birth bitter black blade blame blanket blast bleak bless blind blood "
-    "blossom blouse blue blur blush board boat body boil bomb bone bonus book boost border boring "
-    "borrow boss bottom bounce box boy bracket brain brand brass brave bread breeze brick bridge brief "
-    "bright bring brisk broccoli broken bronze broom brother brown brush bubble buddy budget buffalo build bulb "
-    "bulk bullet bundle bunker burden burger burst bus business busy butter buyer buzz cabbage cabin cable"
-).split()
-
+# English BIP-39 list from python-mnemonic 0.21
+BIP39_WORDS = """abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual adapt add addict address adjust admit adult advance advice aerobic affair afford afraid again age agent agree ahead aim air airport aisle alarm album alcohol alert alien all alley allow almost alone alpha already also alter always amateur amazing among amount amused analyst anchor ancient anger angle angry animal ankle announce annual another answer antenna antique anxiety any apart apology appear apple approve april arch arctic area arena argue arm armed armor army around arrange arrest arrive arrow art artefact artist artwork ask aspect assault asset assist assume asthma athlete atom attack attend attitude attract auction audit august aunt author auto autumn average avocado avoid awake aware away awesome awful awkward axis baby bachelor bacon badge bag balance balcony ball bamboo banana banner bar barely bargain barrel base basic basket battle beach bean beauty because become beef before begin behave behind believe below belt bench benefit best betray better between beyond bicycle bid bike bind biology bird birth bitter black blade blame blanket blast bleak bless blind blood blossom blouse blue blur blush board boat body boil bomb bone bonus book boost border boring borrow boss bottom bounce box boy bracket brain brand brass brave bread breeze brick bridge brief bright bring brisk broccoli broken bronze broom brother brown brush bubble buddy budget buffalo build bulb bulk bullet bundle bunker burden burger burst bus business busy butter buyer buzz cabbage cabin cable cactus cage cake call calm camera camp can canal cancel candy cannon canoe canvas canyon capable capital captain car carbon card cargo carpet carry cart case cash casino castle casual cat catalog catch category cattle caught cause caution cave ceiling celery cement census century cereal certain chair chalk champion change chaos chapter charge chase chat cheap check cheese chef cherry chest chicken chief child chimney choice choose chronic chuckle chunk churn cigar cinnamon circle citizen city civil claim clap clarify claw clay clean clerk clever click client cliff climb clinic clip clock clog close cloth cloud clown club clump cluster clutch coach coast coconut code coffee coil coin collect color column combine come comfort comic common company concert conduct confirm congress connect consider control convince cook cool copper copy coral core corn correct cost cotton couch country couple course cousin cover coyote crack cradle craft cram crane crash crater crawl crazy cream credit creek crew cricket crime crisp critic crop cross crouch crowd crucial cruel cruise crumble crunch crush cry crystal cube culture cup cupboard curious current curtain curve cushion custom cute cycle dad damage damp dance danger daring dash daughter dawn day deal debate debris decade december decide decline decorate decrease deer defense define defy degree delay deliver demand demise denial dentist deny depart depend deposit depth deputy derive describe desert design desk despair destroy detail detect develop device devote diagram dial diamond diary dice diesel diet differ digital dignity dilemma dinner dinosaur direct dirt disagree discover disease dish dismiss disorder display distance divert divide divorce dizzy doctor document dog doll dolphin domain donate donkey donor door dose double dove draft dragon drama drastic draw dream dress drift drill drink drip drive drop drum dry duck dumb dune during dust dutch duty dwarf dynamic eager eagle early earn earth easily east easy echo ecology economy edge edit educate effort egg eight either elbow elder electric elegant element elephant elevator elite else embark embody embrace emerge emotion employ empower empty enable enact end endless endorse enemy energy enforce engage engine enhance enjoy enlist enough enrich enroll ensure enter entire entry envelope episode equal equip era erase erode erosion error erupt escape essay essence estate eternal ethics evidence evil evoke evolve exact example excess exchange excite exclude excuse execute exercise exhaust exhibit exile exist exit exotic expand expect expire explain expose express extend extra eye eyebrow fabric face faculty fade faint faith fall false fame family famous fan fancy fantasy farm fashion fat fatal father fatigue fault favorite feature february federal fee feed feel female fence festival fetch fever few fiber fiction field figure file film filter final find fine finger finish fire firm first fiscal fish fit fitness fix flag flame flash flat flavor flee flight flip float flock floor flower fluid flush fly foam focus fog foil fold follow food foot force forest forget fork fortune forum forward fossil foster found fox fragile frame frequent fresh friend fringe frog front frost frown frozen fruit fuel fun funny furnace fury future gadget gain galaxy gallery game gap garage garbage garden garlic garment gas gasp gate gather gauge gaze general genius genre gentle genuine gesture ghost giant gift giggle ginger giraffe girl give glad glance glare glass glide glimpse globe gloom glory glove glow glue goat goddess gold good goose gorilla gospel gossip govern gown grab grace grain grant grape grass gravity great green grid grief grit grocery group grow grunt guard guess guide guilt guitar gun gym habit hair half hammer hamster hand happy harbor hard harsh harvest hat have hawk hazard head health heart heavy hedgehog height hello helmet help hen hero hidden high hill hint hip hire history hobby hockey hold hole holiday hollow home honey hood hope horn horror horse hospital host hotel hour hover hub huge human humble humor hundred hungry hunt hurdle hurry hurt husband hybrid ice icon idea identify idle ignore ill illegal illness image imitate immense immune impact impose improve impulse inch include income increase index indicate indoor industry infant inflict inform inhale inherit initial inject injury inmate inner innocent input inquiry insane insect inside inspire install intact interest into invest invite involve iron island isolate issue item ivory jacket jaguar jar jazz jealous jeans jelly jewel job join joke journey joy judge juice jump jungle junior junk just kangaroo keen keep ketchup key kick kid kidney kind kingdom kiss kit kitchen kite kitten kiwi knee knife knock know lab label labor ladder lady lake lamp language laptop large later latin laugh laundry lava law lawn lawsuit layer lazy leader leaf learn leave lecture left leg legal legend leisure lemon lend length lens leopard lesson letter level liar liberty library license life lift light like limb limit link lion liquid list little live lizard load loan lobster local lock logic lonely long loop lottery loud lounge love loyal lucky luggage lumber lunar lunch luxury lyrics machine mad magic magnet maid mail main major make mammal man manage mandate mango mansion manual maple marble march margin marine market marriage mask mass master match material math matrix matter maximum maze meadow mean measure meat mechanic medal media melody melt member memory mention menu mercy merge merit merry mesh message metal method middle midnight milk million mimic mind minimum minor minute miracle mirror misery miss mistake mix mixed mixture mobile model modify mom moment monitor monkey monster month moon moral more morning mosquito mother motion motor mountain mouse move movie much muffin mule multiply muscle museum mushroom music must mutual myself mystery myth naive name napkin narrow nasty nation nature near neck need negative neglect neither nephew nerve nest net network neutral never news next nice night noble noise nominee noodle normal north nose notable note nothing notice novel now nuclear number nurse nut oak obey object oblige obscure observe obtain obvious occur ocean october odor off offer office often oil okay old olive olympic omit once one onion online only open opera opinion oppose option orange orbit orchard order ordinary organ orient original orphan ostrich other outdoor outer output outside oval oven over own owner oxygen oyster ozone pact paddle page pair palace palm panda panel panic panther paper parade parent park parrot party pass patch path patient patrol pattern pause pave payment peace peanut pear peasant pelican pen penalty pencil people pepper perfect permit person pet phone photo phrase physical piano picnic picture piece pig pigeon pill pilot pink pioneer pipe pistol pitch pizza place planet plastic plate play please pledge pluck plug plunge poem poet point polar pole police pond pony pool popular portion position possible post potato pottery poverty powder power practice praise predict prefer prepare present pretty prevent price pride primary print priority prison private prize problem process produce profit program project promote proof property prosper protect proud provide public pudding pull pulp pulse pumpkin punch pupil puppy purchase purity purpose purse push put puzzle pyramid quality quantum quarter question quick quit quiz quote rabbit raccoon race rack radar radio rail rain raise rally ramp ranch random range rapid rare rate rather raven raw razor ready real reason rebel rebuild recall receive recipe record recycle reduce reflect reform refuse region regret regular reject relax release relief rely remain remember remind remove render renew rent reopen repair repeat replace report require rescue resemble resist resource response result retire retreat return reunion reveal review reward rhythm rib ribbon rice rich ride ridge rifle right rigid ring riot ripple risk ritual rival river road roast robot robust rocket romance roof rookie room rose rotate rough round route royal rubber rude rug rule run runway rural sad saddle sadness safe sail salad salmon salon salt salute same sample sand satisfy satoshi sauce sausage save say scale scan scare scatter scene scheme school science scissors scorpion scout scrap screen script scrub sea search season seat second secret section security seed seek segment select sell seminar senior sense sentence series service session settle setup seven shadow shaft shallow share shed shell sheriff shield shift shine ship shiver shock shoe shoot shop short shoulder shove shrimp shrug shuffle shy sibling sick side siege sight sign silent silk silly silver similar simple since sing siren sister situate six size skate sketch ski skill skin skirt skull slab slam sleep slender slice slide slight slim slogan slot slow slush small smart smile smoke smooth snack snake snap sniff snow soap soccer social sock soda soft solar soldier solid solution solve someone song soon sorry sort soul sound soup source south space spare spatial spawn speak special speed spell spend sphere spice spider spike spin spirit split spoil sponsor spoon sport spot spray spread spring spy square squeeze squirrel stable stadium staff stage stairs stamp stand start state stay steak steel stem step stereo stick still sting stock stomach stone stool story stove strategy street strike strong struggle student stuff stumble style subject submit subway success such sudden suffer sugar suggest suit summer sun sunny sunset super supply supreme sure surface surge surprise surround survey suspect sustain swallow swamp swap swarm swear sweet swift swim swing switch sword symbol symptom syrup system table tackle tag tail talent talk tank tape target task taste tattoo taxi teach team tell ten tenant tennis tent term test text thank that theme then theory there they thing this thought three thrive throw thumb thunder ticket tide tiger tilt timber time tiny tip tired tissue title toast tobacco today toddler toe together toilet token tomato tomorrow tone tongue tonight tool tooth top topic topple torch tornado tortoise toss total tourist toward tower town toy track trade traffic tragic train transfer trap trash travel tray treat tree trend trial tribe trick trigger trim trip trophy trouble truck true truly trumpet trust truth try tube tuition tumble tuna tunnel turkey turn turtle twelve twenty twice twin twist two type typical ugly umbrella unable unaware uncle uncover under undo unfair unfold unhappy uniform unique unit universe unknown unlock until unusual unveil update upgrade uphold upon upper upset urban urge usage use used useful useless usual utility vacant vacuum vague valid valley valve van vanish vapor various vast vault vehicle velvet vendor venture venue verb verify version very vessel veteran viable vibrant vicious victory video view village vintage violin virtual virus visa visit visual vital vivid vocal voice void volcano volume vote voyage wage wagon wait walk wall walnut want warfare warm warrior wash wasp waste water wave way wealth weapon wear weasel weather web wedding weekend weird welcome west wet whale what wheat wheel when where whip whisper wide width wife wild will win window wine wing wink winner winter wire wisdom wise wish witness wolf woman wonder wood wool word work world worry worth wrap wreck wrestle wrist write wrong yard year yellow you young youth zebra zero zone zoo""".split()
 WALLET_ACCOUNTS_PATH = os.path.join(DATA_DIR, "wallet_accounts.json")
 
 
 def generate_mnemonic_12() -> str:
-    return " ".join(secrets.choice(BIP39_WORDS) for _ in range(12))
+    entropy = secrets.token_bytes(16)
+    bits = (int.from_bytes(entropy, "big") << 4) | (hashlib.sha256(entropy).digest()[0] >> 4)
+    return " ".join(BIP39_WORDS[(bits >> shift) & 2047] for shift in range(121, -1, -11))
+
+
+def valid_phrase(words):
+    if len(words) not in (12, 24):
+        return False
+    bits = 0
+    for word in words:
+        if word not in BIP39_WORDS:
+            return False
+        bits = bits * 2048 + BIP39_WORDS.index(word)
+    size = len(words) // 3
+    entropy = (bits >> size).to_bytes(size * 4, "big")
+    return bits % (1 << size) == hashlib.sha256(entropy).digest()[0] >> (8 - size)
 
 
 def derive_wallet_from_mnemonic(mnemonic: str) -> tuple:
@@ -587,6 +588,7 @@ def get_pos_validators(node: dict, cfg: dict, w: dict, vstats: dict) -> list:
         "name": cfg.get("node_name", "LeanChain-L3-Node"),
         "status": "Aktivní PoS" if is_active_val else "Light / Pozorovatel",
         "is_local": True,
+        "roles": [k for k, enabled in cfg.get("roles", {}).items() if enabled],
         "commission_pct": round(comm, 2),
         "min_fee_usdc": round(min_fee, 6),
         "total_stake_usdc": local_stake,
@@ -842,7 +844,53 @@ def follower_watchdog_loop():
             pass
 
 
-def tcp_rpc(cmd: str) -> str:
+def block_metadata(height, cfg):
+    size = 20  # Main.lean, defaultConfig.epochBlocks
+    return {"epoch": height // size, "blockTimeMs": cfg.get("block_time_ms"),
+            "settled": height <= _arb_cache["l3_height"] if _arb_cache.get("ts") else None,
+            "detail": f"/api/block?height={height}"}
+
+
+def decode_public_block(raw, height):
+    """Match Types.encodeBlock, skipping note data and proofs."""
+    if raw[:8] != b"P2P_BLK\0":
+        raise ValueError("Block unavailable")
+    pos = 8
+
+    def take(n):
+        nonlocal pos
+        if n > len(raw) - pos:
+            raise ValueError("Incomplete block")
+        pos += n
+        return raw[pos-n:pos]
+
+    def word():
+        return int.from_bytes(take(8), "little")
+
+    if word() != height:
+        raise ValueError("Unexpected height")
+    take(40)
+    block = {k: "0x" + take(32).hex() for k in
+             ("stateRoot", "commitmentRoot", "nullifierRoot", "proposer")}
+    block["timestamp"] = word()
+    take(64)
+    block["txs"] = word()
+    fees = 0
+    for _ in range(block["txs"]):
+        take(32 * word())
+        for _ in range(word()):
+            take(32)
+            take(word())
+        fees += word()
+        take(word())
+        take(96)
+    if pos != len(raw):
+        raise ValueError("Unexpected block format")
+    block.update(height=height, fees_usdc=fees / 1_000_000)
+    return block
+
+
+def tcp_rpc(cmd: str, *, binary=False):
     data = cmd.encode("utf-8")
     with socket.create_connection((NODE_HOST, NODE_PORT), timeout=3.0) as s:
         s.sendall(struct.pack(">I", len(data)) + data)
@@ -853,13 +901,15 @@ def tcp_rpc(cmd: str) -> str:
                 raise RuntimeError("EOF reading header")
             hdr += chunk
         length = struct.unpack(">I", hdr)[0]
-        body = b""
+        if binary and length > 16 * 1024 * 1024:
+            raise ValueError("Block exceeds dashboard limit")
+        body = bytearray()
         while len(body) < length:
             chunk = s.recv(length - len(body))
             if not chunk:
                 raise RuntimeError("EOF reading body")
             body += chunk
-        return body.decode("utf-8", errors="replace")
+        return body if binary else body.decode("utf-8", errors="replace")
 
 
 def parse_kv(resp: str) -> dict:
@@ -1262,6 +1312,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     {"id": "light_rpc", "label": "Public Light RPC", "desc": "Serves lightweight block headers & wallet queries for external explorers and wallets (public service)."},
                 ],
             })
+        elif parsed.path == "/api/block":
+            value = urllib.parse.parse_qs(parsed.query).get("height", [""])[0]
+            if not (value.isascii() and value.isdigit() and len(value) <= 20 and int(value) < 2**64):
+                return self._json({"ok": False, "error": "Invalid height"}, 400)
+            h = int(value)
+            _, cfg = load_node_config()
+            if is_light_client_mode(cfg):
+                peer = fetch_peer_json(cfg, f"/api/block?height={h}")
+                if peer and peer.get("block", {}).get("height") == h:
+                    return self._json(peer)
+            try:
+                block = decode_public_block(tcp_rpc(f"GET_BLOCK {h}", binary=True), h)
+                status = parse_kv(tcp_rpc("STATUS"))
+                block.update(block_metadata(h, cfg))
+                block["blockTimeMs"] = int(status["BLOCK_TIME_MS"])
+                block["finalized"] = h <= int(status["FINALIZED"])
+                block["transactions"] = [{"tx_id": t["tx_id"], "fee_usdc": t.get("fee_usdc")}
+                                         for t in load_tx_index() if t.get("height") == h and t.get("tx_id")]
+                self._json({"ok": True, "block": block})
+            except ValueError:
+                return self._json({"ok": False, "error": "Block unavailable in the recent block buffer."}, 404)
+            except (OSError, RuntimeError, KeyError):
+                return self._json({"ok": False, "error": "Node unavailable."}, 503)
         elif parsed.path == "/api/headers":
             qs = urllib.parse.parse_qs(parsed.query)
             lim = min(50, max(1, int(qs.get("limit", ["25"])[0])))
@@ -1283,6 +1356,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 "timestamp": int(parts[2]),
                                 "finalized": parts[3] == "1",
                                 "stateRoot": parts[4],
+                                **block_metadata(int(parts[0]), cfg),
                             })
             except Exception as ex:
                 return self._json({"ok": False, "error": str(ex), "headers": []}, 500)
@@ -1642,9 +1716,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             tx_id = str(body.get("tx_id", "")).strip()
             if not tx_id:
                 return self._json({"ok": False, "error": "Chybí tx_id."}, 400)
-            w = load_wallet()
+            _, w, _ = get_active_wallet()
             if not any(h.get("tx_id") == tx_id for h in w.get("history", [])):
-                return self._json({"ok": False, "error": "Transakce nepatří této peněžence."}, 404)
+                return self._json({"ok": False, "error": "This transaction does not belong to the active account."}, 404)
             tx_vk = derive_tx_viewing_key(w["viewing_key"], tx_id)
             self._json({
                 "ok": True,
@@ -1729,6 +1803,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 words = raw_seed.split()
                 if len(words) not in (12, 24):
                     return self._json({"ok": False, "error": "Seed phrase must contain exactly 12 (or 24) words."}, 400)
+                if body.get("validate_bip39") and not valid_phrase(words):
+                    return self._json({"ok": False, "error": "Check the English BIP-39 words and checksum."}, 400)
                 mnemonic = raw_seed
                 source = "imported_seed"
             else:
@@ -1783,7 +1859,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not w.get("mnemonic"):
                 w["mnemonic"] = generate_mnemonic_12()
                 save_active_wallet(aid, w, st)
-            self._json({"ok": True, "account_id": aid, "name": w.get("name") or "Account 1 (Default)", "mnemonic": w["mnemonic"]})
+            self._json({"ok": True, "account_id": aid, "name": w.get("name") or "Account 1 (Default)", "mnemonic": w["mnemonic"],
+                            "matches_account": derive_wallet_from_mnemonic(w["mnemonic"]) == (w["shielded_address"], w["viewing_key"])})
         elif parsed.path == "/api/wallet/send":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
@@ -1810,7 +1887,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 w["usdc_balance"] = round(w["usdc_balance"] - amt - fee, 6)
                 w["fee_pool_usdc"] = round(float(w.get("fee_pool_usdc", 0.0)) + fee, 6)
                 w["total_fees_collected_usdc"] = round(float(w.get("total_fees_collected_usdc", 0.0)) + fee, 6)
-                entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Confirmed (Black-Box)", memo)
+                entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Confirmed (Black-Box)", memo, fee_usdc=fee)
                 save_active_wallet(aid, w, st)
                 p2p_note = {
                     "tx_id": entry["tx_id"],

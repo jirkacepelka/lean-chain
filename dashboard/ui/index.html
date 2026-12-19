@@ -235,8 +235,6 @@ body.wallet main.wrap{max-width:1060px}
 .identity .mono{font-size:13px;color:var(--muted)}
 .avatar{width:50px;height:50px;flex:none;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#66ddb0,#22685b 76%);color:white}
 .avatar .icon{width:26px;height:26px}
-.walletHead{gap:16px}
-.walletHead .row{gap:4px}
 #masterOpen{font-weight:620;color:var(--muted)}
 .walletMain{display:grid;grid-template-columns:1.55fr 1fr;gap:clamp(32px,6vw,88px);align-items:center;margin:40px 0 48px}
 .moneyLabel{font-size:14px;color:var(--muted);font-weight:600}
@@ -319,7 +317,7 @@ body.wallet main.wrap{max-width:1060px}
  .identity{gap:9px}.identity h1{font-size:18px}.avatar{width:40px;height:40px}
  .identity .mono{font-size:11px}.identity .tiny{padding:4px}
  #masterOpen{font-size:12px;padding:7px 4px;gap:4px}
- .walletHead{gap:6px}.walletHead .network{display:none}
+
  #historyRows .num{font-size:13px}#historyRows .num .icon{margin-left:4px}
  .wallet dialog{padding:17px}.wallet dialog .funds{padding:12px}
  .wallet dialog .funds input[type=text]{font-size:29px}
@@ -458,7 +456,7 @@ header .wrap.bar nav{margin-right:auto}
 .valRight{display:flex;align-items:center;gap:18px;flex:none;text-align:right}
 .valPower{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
 .walletGate{max-width:460px;margin:28px auto;padding:28px;gap:18px}
-.walletHero{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:6px 0 8px;border:0}
+
 .walletHistory{border-top:0 !important;padding-top:8px !important}
 .openSection{background:transparent;border:0;padding:8px 0 0;border-radius:0}
 .wPillWrap{position:relative;display:inline-flex;align-items:stretch;border:1px solid var(--line);border-radius:11px;background:var(--paper);overflow:visible}
@@ -482,9 +480,6 @@ header .wrap.bar nav{margin-right:auto}
 #walletPillWrap .wPopItem .icon,#walletPillWrap .wPopItem svg{order:0;width:16px;height:16px;color:var(--muted);background:transparent;padding:0;border-radius:0;flex:none}
 .walletHero .big{font-size:clamp(32px,4.5vw,44px);font-weight:700;letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:10px}
 .walletHero .big small{font-size:16px;font-weight:600;color:var(--muted);letter-spacing:0}
-.walletStrip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.walletTile{padding:16px 20px;border-radius:14px;border:1px solid var(--line);background:var(--paper);display:flex;align-items:center;justify-content:space-between;gap:14px}
-.walletTile .big{font-size:20px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:4px}
 .walletTile .sub{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
 .seedGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
 .seedWord{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
@@ -495,7 +490,7 @@ header .wrap.bar nav{margin-right:auto}
 .onboardCard h3{margin:0;font-size:18px}
 .onboardCard p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
 .acctSelect{padding:7px 11px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:13px;font-weight:600}
-@media(max-width:740px){.walletStrip,.onboardGrid{grid-template-columns:minmax(0,1fr)}.seedGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:740px){.onboardGrid{grid-template-columns:minmax(0,1fr)}.seedGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @keyframes cctpIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes cctpPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
 @keyframes cctpSlide{0%{background-position:200% 0}100%{background-position:-200% 0}}
@@ -512,18 +507,125 @@ header .wrap.bar nav{margin-right:auto}
 .cctpLinks{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px}
 .cctpClose{background:none;border:0;color:var(--muted);padding:2px 6px;font-size:15px;line-height:1;cursor:pointer}
 .cctpClose:hover{color:var(--ink)}
+.coin{width:1.16em;height:1.16em;vertical-align:-.21em;flex:none;margin-right:.32em}
+.walletHero{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,38%);align-items:center;gap:32px;margin:32px 0 52px}
+.walletHero .big{font-size:clamp(34px,5vw,62px);align-items:center;margin-top:12px;flex-wrap:wrap;gap:8px}
+.walletHero .big .coin{width:.82em;height:.82em;margin-right:.1em}
+.walletTile{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:18px 20px;background:var(--paper);border-radius:18px}
+#stake{font-size:21px;letter-spacing:-.03em;font-weight:750;margin-top:4px}
+.rewardLine{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:12px;color:var(--muted)}
+#rewards{font-size:13px;font-weight:600;color:var(--ink)}
+.walletTile .sub{flex-wrap:wrap;gap:4px}
+.walletTile button{font-size:13px;padding:7px 12px;border-radius:12px}
+.walletTile #claim{background:none;border-color:transparent;padding:4px 8px;font-size:12px}
+.transferActions{display:flex;gap:9px;margin-top:22px;max-width:380px}
+#walletBody .transferActions button{flex:1;justify-content:center;min-height:42px;border-radius:13px;padding:9px 8px}
+.txDetail{display:grid;gap:32px;min-width:0;margin:6px 0 40px}
+.txSummary{display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap}
+.txIdentity{display:grid;gap:12px;min-width:0}
+.txIdentity h2{font-size:18px;letter-spacing:-.02em}
+#txValue{font-size:clamp(28px,4vw,48px);font-weight:750;line-height:1.15;letter-spacing:-.045em;overflow-wrap:anywhere}
+#txValue .coin{width:.82em;height:.82em}
+.txMeta{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.txMeta a{color:var(--ink);font-weight:650}
+.keyTools{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.keyTools button{border-radius:13px;font-size:13px;padding:10px 14px;min-height:40px}
+.txOverview{display:grid;grid-template-columns:1fr 1.25fr 1.5fr;gap:20px;padding:22px 26px;background:var(--paper);border-radius:18px}
+.txOverview small,.txGrid dt{display:block;color:var(--muted);font-size:13px;font-weight:550}
+.txOverview strong{display:block;margin-top:7px;font-size:15px;overflow-wrap:anywhere}
+.txDetail h3{margin:0;font-size:18px}
+.txDetail .txGrid{display:grid;grid-template-columns:160px minmax(0,1fr);align-items:center;gap:14px 22px;margin:18px 0 0}
+.txGrid dt,.txGrid dd{border:0;padding:0;margin:0;min-width:0;overflow-wrap:anywhere}
+.txGrid .copy{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.txGrid code{font-size:13px;overflow-wrap:anywhere;white-space:normal;word-break:break-all;line-height:1.65}
+.txGrid summary{cursor:pointer;font-size:13px;font-weight:650;padding:6px 0}
+.txDetail #private:empty{display:none}
+.txDetail #private:not(:empty){border:0;margin:0;padding:0}
+.txDetail #unlock{max-width:570px;margin-top:16px}
+@media(max-width:840px){
+ .walletHero{grid-template-columns:minmax(0,1fr);gap:26px;margin:30px 0 38px}
+ .walletHero .big{font-size:clamp(30px,8vw,48px)}
+ .txDetail .txGrid,.txOverview{grid-template-columns:minmax(0,1fr);gap:6px}
+ .txGrid dt:not(:first-child),.txOverview>div:not(:first-child){margin-top:14px}
+ .txDetail{gap:24px}
+}
+@media(max-width:460px){
+ #walletBody .transferActions button{font-size:12px;gap:5px;padding:8px 4px}
+ .walletTile{padding:15px;gap:8px}
+ .keyTools,.keyTools>div,.keyTools button{width:100%}
+}
+.walletHistory td:first-child button{font-weight:750;text-align:left}
+.walletHistory td small{display:block;color:var(--muted);font-weight:500}
+.walletHistory td.num{font-weight:750}
+.walletHistory .incoming{color:var(--jade)}
+#view tbody td,#view .valRow,#view .walletHistory{border:0}
+.flow{max-width:760px;width:100%;margin:auto;gap:24px}
+.flow .card,.profile{padding:clamp(18px,4vw,36px);border:0}
+.flow code,.profile code,.profile dd{overflow-wrap:anywhere;min-width:0}
+.flow h2,.profile h2{font-size:24px;letter-spacing:-.03em}
+#inlineDock .cctpDock{position:static;width:100%;animation:arrive .24s ease}
+body>.cctpDock{animation:arrive .24s ease}
+@keyframes arrive{from{transform:translateY(12px);opacity:.5}}
+#seedWords:empty{display:none}
+.receipt{display:grid;gap:20px;min-width:0}
+.receipt .receiptAmount{font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;font-weight:750}
+.receiptAmount .coin{width:.9em;height:.9em}
+.receipt dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 18px;margin:0;align-items:baseline}
+.receipt dt,.receipt dd{margin:0;border:0;padding:0;font-size:13px}
+.receipt dt{color:var(--muted)}
+.receipt dd{text-align:right;overflow-wrap:anywhere}
+.receipt .copy{justify-content:flex-end}
+.receipt .copy code{min-width:0;overflow-wrap:anywhere}
+.receiptFooter{display:grid;gap:10px}
+.wallet dialog .receiptFooter :is(#scope,#openExplorer){border-radius:13px;min-height:42px;font-size:13px;white-space:normal;text-align:center;display:flex;align-items:center;justify-content:center;gap:8px}
+.receipt #scoped small{display:block;margin:10px 0;color:var(--muted)}
+
+#view .txFacts{border:0;background:var(--bg);border-radius:14px;padding:20px}
+@media(max-width:680px){.bar{flex-wrap:wrap}nav{order:3;width:100%;justify-content:space-around}.flow dl,.profile dl{grid-template-columns:1fr}}
+#stakePopup{min-width:0;gap:22px}
+#stakePopup #operation,#stakePopup label{min-width:0}
+#stakePopup select{width:100%;min-width:0;text-overflow:ellipsis}
+.funds span.coin{width:auto;height:auto}
+.funds #available svg.coin{display:inline-block;width:1.15em;height:1.15em;font-size:inherit}
+#stakePopup #valInfo{color:var(--muted);font-weight:500;line-height:1.6}
+#stakePopup .profile{padding:0;gap:12px;font-size:13px}
+#stakePopup .profile h3{margin:0;font-size:15px}
+#stakePopup .profile strong{white-space:nowrap}
+#stakePopup .profile a{overflow-wrap:anywhere}
+#stakePopup #stakeGo{border-radius:13px}
+#stakePopup #collect{padding:6px 12px}
+#stakePopup .switch button{min-width:0}
+.wallet dialog .receive{grid-template-columns:minmax(0,1fr);text-align:center;gap:20px}
+.wallet dialog .receive code{white-space:normal;overflow-wrap:anywhere;line-height:1.55}
+.wallet dialog :is(.stack,form,label,select,.funds){min-width:0;max-width:100%}
+.wallet dialog :is(#operation,#depositForm,.receive) button.primary,.wallet dialog #done{border-radius:13px}
+.wallet dialog #inlineDock:empty,.wallet dialog #inlineDock:has(.cctpDock[hidden]){display:none}
+.wallet dialog #inlineDock .cctpCard{box-shadow:none;background:var(--bg)}
+.wallet dialog #progress{min-width:0;overflow-wrap:anywhere}
+.wallet dialog #progress .cctpSteps{gap:8px;flex-wrap:wrap}
+.wallet dialog #progress .cctpLinks a{overflow-wrap:anywhere}
+.stakeModes{display:grid;grid-template-columns:1fr 1fr;border-radius:15px;background:var(--bg);padding:4px;gap:4px}
+.stakeModes button{background:transparent;color:var(--muted);border:0;border-radius:11px;justify-content:center;min-height:39px}
+.stakeModes button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+#stakePreview{display:grid;gap:8px;font-size:13px;font-variant-numeric:tabular-nums}
+#stakePreview span{color:var(--muted)}
+#stakePopup #stakeGo{width:100%}
+#stakePopup #stakeGo:disabled{opacity:.55}
+#stakePopup .profile{gap:8px}
+#stakePopup .profile h3{font-size:13px}
+#stakePopup #valInfo{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 </style>
 </head>
 <body>
 <div id="demo" hidden>Offline demo mode · Do not use real keys.</div>
 <header><div class="wrap bar">
 <a class="brand" href="#node"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#299a7a"/><path d="M6 10l10 6 10-6M6 16l10 6 10-6M16 5v25" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>LeanChain</a>
-<nav aria-label="Main navigation"><a href="#node" id="navNode" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a></nav>
+<nav aria-label="Main navigation"><a href="#node" id="navNode" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a><a href="#wallet" data-icon="wallet">Wallet</a></nav>
 <div class="actions"><a class="button ghost" id="navSettings" href="#settings" data-icon="settings" aria-label="Node Settings"><span>Node Settings</span></a><button class="ghost" id="theme" aria-label="Toggle theme" title="Toggle theme"></button><div class="wPillWrap" id="walletPillWrap"><button type="button" class="wPillMain" id="wPillMain" title="Open Wallet"><span class="wPillIcon" id="wPillIcon"></span><span><div class="wPillName" id="wPillName">Account 1</div><div class="wPillAddr" id="wPillAddr">0zk…</div></span></button><button type="button" class="wPillDrop" id="wPillDrop" aria-label="Switch wallet account"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></button><div class="wPop" id="wPop" hidden></div></div></div>
 </div></header>
 <main class="wrap">
 <div class="between title"><div><h1 id="title"></h1><p id="subtitle"></p></div><div class="row"><span class="tag">USDC PoS</span><span id="live" class="tag">Connecting…</span></div></div>
-<div class="tabs" id="tabs" hidden><a href="#explorer">Overview</a><a href="#explorer/blocks">Blocks</a><a href="#explorer/txs">Transactions</a><a href="#explorer/settlements">Settlements</a><a href="#explorer/nodes">Validators</a></div>
+<div class="tabs" id="tabs" hidden><a href="#explorer">Overview</a><a href="#explorer/blocks">Blocks</a><a href="#explorer/txs">Transactions</a><a href="#explorer/nodes">Validators</a><a href="#explorer/settlements">Arbitrum Settlements</a></div>
 <div id="alert" role="status" class="notice error"></div><div id="upgrade"></div>
 <div id="view" class="stack"></div>
 </main>
@@ -2849,7 +2951,7 @@ var qrcode = function() {
 'use strict'
 const $=id=>document.getElementById(id)
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-const num=(n,min=0)=>n==null||n===''||!Number.isFinite(+n)?'—':Number(n).toLocaleString('cs-CZ',{minimumFractionDigits:min,maximumFractionDigits:6})
+const num=(n,min=0)=>n==null||n===''||!Number.isFinite(+n)?'—':Number(n).toLocaleString('en-US',{minimumFractionDigits:min,maximumFractionDigits:6})
 const cash=n=>n==null?'—':num(n,2)+' USDC', height=n=>n==null?'—':'#'+num(n)
 const short=x=>x?.length>20?x.slice(0,10)+'…'+x.slice(-7):x||'—'
 const set=(id,x)=>{const a=$(id);if(a&&a.textContent!==String(x))a.textContent=x}
@@ -2873,14 +2975,25 @@ $('theme').onclick=()=>{const d=!document.documentElement.classList.contains('da
 const ROLLUP='0x541766C44f9aD517D954db081CA58A8832B913D5',USDC='0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d'
 const address='0x[0-9a-fA-F]{40}',hash='0x[0-9a-fA-F]{64}'
 const roles={
- build_blocks:['Sequencer','Vytváří bloky a zajišťuje kontrolní body BFT.','0,0004 USDC / TX'],
- prove_batches:['Arbitrum L3 Prover & Relayer','Předává důkazy a vypořádává dávky na Arbitru.','0,0002 USDC / TX'],
- stateless_verify:['Stateless validátor','Ověřuje podpisy a kontroluje opakované utracení.','0,0002 USDC / TX'],
- archive_data:['Archiv + Proof of Storage','Uchovává data a dokládá jejich uložení.','0,005 USDC / důkaz'],
- light_rpc:['Light RPC','Poskytuje hlavičky bloků průzkumníkům a peněženkám.','Veřejná služba']
+ build_blocks:['Validator & Sequencer','Build blocks and validate checkpoints','60%'],
+ prove_batches:['Arbitrum L3 Settlement Relayer','Submit batches to Arbitrum','20%'],
+ archive_data:['Archive & Proof of Storage','Store data and provide storage proofs','20%'],
+ light_rpc:['Public Light RPC','Serve light clients','Public service']
 }
 const roleName=r=>roles[r.id]?.[0]||r.label||r.id
-const rate=r=>(r?.rate||roles[r?.id]?.[2]||'—').replace('proof','důkaz').replace(/(\d)\.(\d)/,'$1,$2')
+const rate=r=>roles[r.id]?.[2]||r.rate||'—'
+const coin='<svg class="coin" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#2775CA"/><path d="M12 5.8a11 11 0 0 0 0 20.4M20 5.8a11 11 0 0 1 0 20.4M16 8v2m0 12v2m4-11c-.4-4-8-4-8 0s8 2 8 6-8 4-8 0" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"/></svg>'
+const money=n=>n==null?'—':coin+cash(n)
+function chain(name){
+ const [color,shape]=({Arbitrum:['#213147','<path d="M4 23 14 7h5L9 25zm7 2 10-18h4L16 25z"/><path fill="#28a0f0" d="m20 21 3-5 5 9h-5z"/>'],Ethereum:['#627eea','<path d="M16 3 8 16l8 5 8-5zm0 20-8-5 8 11 8-11z"/>'],Base:['#0052ff','<path d="M6 15a10 10 0 1 1 0 2h11v-2z"/>'],Optimism:['#f33','<text x="4" y="21" font-size="15" font-weight="900" font-style="italic">OP</text>']})[name.split(' ')[0]]||['#299a7a','<path fill="none" stroke="white" stroke-width="2" d="M6 10l10 6 10-6M6 16l10 6 10-6M16 5v25"/>']
+ return `<svg class="coin" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="${color}"/><g fill="white">${shape}</g></svg>`
+}
+function chainPicker(select){
+ const badge=document.createElement('span')
+ select.before(badge)
+ const draw=()=>badge.innerHTML=chain(select.selectedOptions[0].textContent)+esc(select.selectedOptions[0].textContent)+' ↔ '+chain('LeanChain')+'LeanChain'
+ select.addEventListener('change',draw);draw()
+}
 const isDemo=location.protocol==='file:'
 let route='',generation=0,setup,statusData={},offline=true,wallet,toastTimer,writeBusy=false
 const modal=$('modal'),view=$('view')
@@ -2888,35 +3001,44 @@ function toast(message){
  const a=$('toast');(modal.open?modal:document.body).append(a);a.hidden=false;a.textContent=message
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>a.hidden=true,4200)
 }
+function releaseDock(){
+ const dock=$('cctpDock')
+ if(modal.contains(dock))document.body.append(dock)
+}
+function walletPopup(title,body,bridge=false){
+ panel(title,body+(bridge?'<div id="inlineDock"></div>':''))
+ if(bridge)$('inlineDock').append($('cctpDock'))
+}
 function panel(title,body){
+ releaseDock()
  modal.classList.remove('txDialog')
  document.body.append($('toast'));$('toast').hidden=true
- modal.innerHTML=`<div class="stack"><div class="between"><h2>${esc(title)}</h2><button class="tiny ghost" aria-label="Zavřít" id="close">${icon('close')}</button></div>${body}<div class="notice error" id="modalError" role="alert"></div></div>`
+ modal.innerHTML=`<div class="stack"><div class="between"><h2>${esc(title)}</h2><button class="tiny ghost" aria-label="Close" id="close">${icon('close')}</button></div>${body}<div class="notice error" id="modalError" role="alert"></div></div>`
  $('close').onclick=()=>modal.close()
  if(!modal.open)modal.showModal()
  modal.scrollTop=0
 }
-modal.onclose=()=>{if(!modal.open){document.body.append($('toast'));modal.replaceChildren()}}
+modal.onclose=()=>{if(!modal.open){releaseDock();document.body.append($('toast'));modal.replaceChildren()}}
 async function copy(value){
- try{await navigator.clipboard.writeText(value);toast('Zkopírováno')}
- catch{const a=document.createElement('textarea');(modal.open?modal:document.body).append(a);a.value=value;a.select();const ok=document.execCommand('copy');a.remove();toast(ok?'Zkopírováno':'Kopírování není dostupné')}
+ try{await navigator.clipboard.writeText(value);toast('Copied')}
+ catch{const a=document.createElement('textarea');(modal.open?modal:document.body).append(a);a.value=value;a.select();const ok=document.execCommand('copy');a.remove();toast(ok?'Copied':'Copy unavailable')}
 }
-function copyBtn(v){return `<button type="button" class="tiny ghost" data-copy="${esc(v)}" aria-label="Kopírovat" title="Kopírovat">${icon('copy')}</button>`}
+function copyBtn(v){return `<button type="button" class="tiny ghost" data-copy="${esc(v)}" aria-label="Copy" title="Copy">${icon('copy')}</button>`}
 function code(v){return v?`<div class="copy"><code>${esc(v)}</code>${copyBtn(v)}</div>`:'—'}
 function secret(id,label){
- return `<div class="stack tight"><label for="${id}">${label}</label><div class="copy"><input type="password" id="${id}" readonly autocomplete="off"><button type="button" data-reveal="${id}">Zobrazit</button><button type="button" data-key="${id}">Kopírovat</button></div></div>`
+ return `<div class="stack tight"><label for="${id}">${label}</label><div class="copy"><input type="password" id="${id}" readonly autocomplete="off"><button type="button" data-reveal="${id}">Show</button><button type="button" data-key="${id}">Copy</button></div></div>`
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return
  const {reveal,key,copy:v}=b.dataset
  if(v)copy(v)
  if(key&&$(key).value)copy($(key).value)
- if(reveal){const input=$(reveal);input.type=input.type==='password'?'text':'password';b.textContent=input.type==='text'?'Skrýt':'Zobrazit'}
+ if(reveal){const input=$(reveal);input.type=input.type==='password'?'text':'password';b.textContent=input.type==='text'?'Hide':'Show'}
 })
 function details(entries){return '<dl>'+entries.map(([k,v])=>`<dt>${k}</dt><dd>${v??'—'}</dd>`).join('')+'</dl>'}
 function field(name,label,attrs='',value=''){return `<label>${label}<input name="${name}" autocomplete="off" value="${esc(value)}" ${attrs}></label>`}
 function kpi(id,title,info='',pine=false){return `<div class="card kpi ${pine?'pine':''}"><small>${title}</small><div class="value" id="${id}">—</div><small id="${id}Hint">${info}</small></div>`}
-function stamp(t){if(!t||t<1e9)return String(t??'—');const date=new Date(t<1e12?t*1000:t);return isNaN(date)?String(t):date.toLocaleString('cs-CZ')}
+function stamp(t){if(!t||t<1e9)return String(t??'—');const date=new Date(t<1e12?t*1000:t);return isNaN(date)?String(t):date.toLocaleString('en-US')}
 function arb(a){return /^0x[\da-f]{40}$/i.test(a)?`<a href="https://sepolia.arbiscan.io/address/${a}" target="_blank" rel="noopener noreferrer"><code>${a}</code> ↗</a>`:'—'}
 function empty(msg){return `<tr><td class="empty" colspan="8">${esc(msg)}</td></tr>`}
 async function api(path,body){
@@ -2925,27 +3047,29 @@ async function api(path,body){
  try{
  res=await fetch('/api/'+path,{cache:'no-store',signal:AbortSignal.timeout(15000),...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})})
  d=await res.json()
- }catch{throw Error(body?'Odpověď serveru chybí. Před opakováním ověřte stav operace.':'Server neodpovídá. Zkouším obnovit spojení.')}
- if(!res.ok||d.ok===false)throw Error(d.error||d.raw||'Chyba API '+res.status)
+ }catch{throw Error(body?'No response. Check the operation before retrying.':'Server unavailable. Reconnecting…')}
+ if(!res.ok||d.ok===false){const msg=d.error||d.raw||'';throw Error(/[áčďěíňřšťúůýž]/i.test(msg)?'Request failed. Check your input and account status.':msg||'API error '+res.status)}
  return d
 }
 async function action(button,task,err='formError'){
  if(!button||button.disabled)return
  const g=generation
+ if(err==='modalError'&&!modal.open&&$('flowError'))err='flowError'
  button.disabled=true;set(err,'')
  try{await task()}catch(e){if(g===generation){if($(err))set(err,e.message);else toast(e.message)}}
  finally{button.disabled=false}
 }
 function confirmOp(title,summary,task){
- if(writeBusy)return toast('Čekám na dokončení předchozí operace.')
- const prev=$('operation')?modal.firstElementChild:null
- const previousForm=$('operation')
+ if(writeBusy)return toast('Waiting for the previous operation.')
+ const previous=modal.open&&modal.querySelector('#operation')?modal.firstElementChild:null
  panel(title,summary+'<div class="row"><button id="confirm" class="primary">Confirm</button><button id="backCancel">Cancel</button></div>')
- if(prev)set('backCancel','Edit')
  $('backCancel').onclick=()=>{
- if(!prev)return modal.close()
  if(writeBusy)return
- modal.replaceChildren(prev);previousForm.updateFunds();modal.scrollTop=0
+ if(!previous)return modal.close()
+ modal.replaceChildren(previous)
+ $('operation').updateFunds()
+ if($('inlineDock'))$('inlineDock').append($('cctpDock'))
+ $('operation').querySelector('button.primary').focus()
  }
  $('confirm').onclick=e=>action(e.currentTarget,async()=>{
  const b=$('confirm');writeBusy=true;$('backCancel').disabled=true
@@ -3009,8 +3133,8 @@ function validator(){
  ${resources}</div>${events}`
  $('selfBondBtn').onclick=async()=>{
   try{
-   const w=await api('wallet');wallet=w
-   operation('stake','local-validator')
+   if(!$('work'))$('selfBondBtn').closest('section').insertAdjacentHTML('beforeend','<div id="work"></div>')
+   await walletFlow('stake','local-validator')
   }catch(e){toast(e.message)}
  }
 }
@@ -3033,32 +3157,45 @@ function renderValidatorRows(){
   <div class="valLeft">
    <span class="valAvatar" style="background:${valColor(x.name)}">${esc((x.name||'V').slice(0,2).toUpperCase())}</span>
    <div><div class="valName">${esc(x.name)}${x.is_local?' <span class="tag">This Node</span>':''}</div>
-   <div class="valSub">${num(x.commission_pct,1)}% commission · ${cash(x.total_stake_usdc)} bonded · ${num(x.real_apy_pct,2)}% APY</div></div>
+   <div class="valSub">${num(x.commission_pct,1)}% commission · ${money(x.total_stake_usdc)} bonded · ${num(x.real_apy_pct,2)}% APY</div></div>
   </div>
-  <div class="valRight"><div><div class="valPower">${num(x.epoch_chance_pct,2)}%</div><small class="muted">${num(x.min_fee_usdc,4)} USDC fee</small></div><span class="muted">•••</span></div>
+  <div class="valRight"><div><div class="valPower">${num(x.epoch_chance_pct,2)}%</div><small class="muted">${money(x.min_fee_usdc)} fee</small></div><span class="muted">•••</span></div>
  </div>`).join('')||'<p class="muted" style="padding:16px">No validators match your search.</p>')
  $('valList').querySelectorAll('[data-vidx]').forEach(el=>{
   const v=list[Number(el.dataset.vidx)]
   el.onclick=()=>openValidatorDetail(v)
  })
 }
-function openValidatorDetail(v){
- panel(v.name,details([
-  ['Status',`<span class="tag ok">${esc(v.status||'Active PoS')}</span>`],
-  ['Voting Power (Epoch Chance)',`<strong>${num(v.epoch_chance_pct,2)}%</strong>`],
-  ['Total Bonded Stake',cash(v.total_stake_usdc)],
-  ['Commission',num(v.commission_pct,2)+'%'],
-  ['Minimum TX Fee',num(v.min_fee_usdc,4)+' USDC'],
-  ['Real APY (from TX fees)',num(v.real_apy_pct,2)+'%'],
-  ['Unbonding Period','10 epochs (~10s)'],
- ])+`<div class="row"><button class="primary" id="stakeThisVal">${icon('stake')}Stake with ${esc(v.name)}</button><button id="closeVal">Close</button></div>`)
- $('closeVal').onclick=()=>modal.close()
- $('stakeThisVal').onclick=async()=>{
-  try{
-   const w=await api('wallet');wallet=w
-   operation('stake',v.id)
-  }catch(e){toast(e.message)}
+function openValidatorDetail(v){location.hash='#validator/'+encodeURIComponent(v.id)}
+function settlement(h){
+ const last=statusData.validator_stats?.arb_settled_height
+ return last==null?'Unknown':h>0&&h<=last?chain('Arbitrum')+'Arbitrum settled':'Awaiting settlement'
+}
+async function profile(type,id){
+ const g=generation
+ const block=type==='block'
+ view.innerHTML=`<a href="#explorer/${block?'blocks':'nodes'}">← ${block?'Blocks':'Validators'}</a><section class="card stack profile" id="profile">Loading…</section><div id="work"></div>`
+ try{
+ if(block){
+ const {block:b}=await api('block?height='+encodeURIComponent(id))
+ if(g!==generation)return
+ if(!cachedValidators.length){try{cachedValidators=(await api('validators')).validators||[]}catch{};if(g!==generation)return}
+ const v=cachedValidators.find(x=>x.id===b.proposer||x.address===b.proposer)
+ $('profile').innerHTML=`<div class="between"><h2>Block ${height(b.height)}</h2><div class="row">BFT ${blockTag(b)} <span id="settlementState" data-height="${Number(b.height)}">${settlement(b.height)}</span></div></div>`+
+ details([['Timestamp',esc(b.timestamp<1e9?num(b.timestamp)+' s (node monotonic clock)':stamp(b.timestamp))],['Epoch',num(b.epoch)],['Block interval',num(b.blockTimeMs)+' ms'],['Proposer',`<a href="#validator/${encodeURIComponent(v?.id||b.proposer)}">${esc(v?.name||'Proposer key')} ↗</a>${code(b.proposer)}`],['Fees',money(b.fees_usdc)],['Transactions',num(b.txs)]])+
+ '<h3>Cryptographic roots</h3>'+details([['State Root',code(b.stateRoot)],['Commitment Root',code(b.commitmentRoot)],['Nullifier Root',code(b.nullifierRoot)]])+
+ '<h3>Transactions indexed at this height</h3><small>Local index matches do not establish inclusion.</small>'+
+ ((b.transactions||[]).map(t=>`<a class="between" href="${viewerLink(t.tx_id)}">${esc(short(t.tx_id))}<strong>${money(t.fee_usdc)}</strong></a>`).join('')||'No indexed transactions.')
+ return
  }
+ const data=await api('validators')
+ if(g!==generation)return
+ cachedValidators=data.validators||[]
+ const v=cachedValidators.find(x=>x.id===id||x.address===id)
+ if(!v){$('profile').innerHTML=code(id)+'No matching validator registration. Delegation unavailable.';return}
+ $('profile').innerHTML=`<div class="between"><h2>${esc(v.name)}</h2><span class="tag">${esc((v.status||'Unknown').replace('Aktivní','Active').replace('Pozorovatel','Observer'))}</span></div>`+details([['Validator ID',code(v.id)],['Voting power',num(v.epoch_chance_pct,2)+'%'],['Total bonded',money(v.total_stake_usdc)],['Self-bond',money(v.self_bond_usdc)],['Commission',num(v.commission_pct,2)+'%'],['Uptime',v.uptime_pct==null?'Unavailable':num(v.uptime_pct)+'%'],['Roles',esc(v.roles?.map?.(id=>roleName({id})).join(', ')||'Validator')]])
+ await walletFlow('stake',v.id)
+ }catch(e){if(g===generation)set('profile',e.message)}
 }
 function drawValidators(v){
  cachedValidators=v.validators||[]
@@ -3068,9 +3205,11 @@ function updateStatus(record=false){
  const {node:n={},validator_stats:v={},sys:s={},release:r={},events:log=[]}=statusData
  const c=statusData.setup?.config||setup?.config||{},size=Number(c.epoch_blocks||20),bt=Number(v.network_block_time_ms||n.BLOCK_TIME_MS||c.block_time_ms||50)
  offline=!n.ok
+ if($('settlementState'))html('settlementState',settlement(Number($('settlementState').dataset.height)))
  set('live',offline?'Node Offline':'Node Online');$('live').className='tag '+(offline?'bad':'ok')
- set('alert',n.error||'')
- upgrade(n,r)
+ if(route==='node')set('alert',n.error||'')
+ if(route==='node')upgrade(n,r);else if($('upgrade').childElementCount){$('upgrade').replaceChildren();$('upgrade')._last=null}
+ $('live').parentElement.hidden=route!=='node'
  if(record||$('cpu')){
  sample('cpu','CPU · '+num(s.cpu_cores)+'×',s.cpu_pct,'%','var(--lime)',record)
  sample('ram','RAM / '+num(s.total_ram_mb)+' MB',s.ram_mb,'MB','var(--pink)',record)
@@ -3090,10 +3229,10 @@ function updateStatus(record=false){
  const progress=Number(n.HEIGHT)%size
  set('epochLabel',num(progress)+' / '+num(size)+' blocks')
  html('track',Array.from({length:Math.min(50,size)},(_,i)=>'<i class="'+(i<progress/size*Math.min(50,size)?'on':'')+'"></i>').join(''))
- set('earned',cash(v.fees_earned_usdc));set('estimate',cash(v.est_24h_usdc))
- html('earnings',active.map(x=>`<tr><td><span class="role"><span class="tile">${icon(x.id)}</span>${esc(x.label||roleName(x))}</span></td><td>${esc(x.rate||'')}</td><td class="num">${num(x.earned_usdc,4)}</td></tr>`).join('')||empty('No active roles'))
+ html('earned',money(v.fees_earned_usdc));html('estimate',money(v.est_24h_usdc))
+ html('earnings',active.map(x=>`<tr><td><span class="role"><span class="tile">${icon(x.id)}</span>${esc(x.label||roleName(x))}</span></td><td>${esc(x.rate||'')}</td><td class="num">${coin}${num(x.earned_usdc,4)}</td></tr>`).join('')||empty('No active roles'))
  }
- set('tvl',cash(v.arb_escrow_usdc));set('txCount',num(v.txs_processed));set('blockTime',num(bt)+' ms');set('bft',height(n.FINALIZED))
+ html('tvl',money(v.arb_escrow_usdc));set('txCount',num(v.txs_processed));set('blockTime',num(bt)+' ms');set('bft',height(n.FINALIZED))
 }
 async function statusTick(){
  try{statusData=await api('status')}
@@ -3154,9 +3293,7 @@ function blockPage(all){
  drawBlocks();headersTick()
 }
 function blockTag(b){return b.finalized?'<span class="tag ok">Finalized</span>':'<span class="tag wait">Pending</span>'}
-function showBlock(b){
- panel('Block '+height(b.height),details([['Time',esc(stamp(b.timestamp))],['Transactions',num(b.txs)],['BFT Finality',blockTag(b)],['State Root',code(b.stateRoot)]]))
-}
+function showBlock(b){location.hash="#block/"+b.height}
 function drawBlocks(fresh){
  const body=$('blockRows');if(!body)return
  const q=$('query')?.value.replace(/[\s#]/g,'').toLowerCase()||'',f=$('finality')?.value||''
@@ -3171,7 +3308,7 @@ function drawBlocks(fresh){
  if(!tr){
  tr=document.createElement('tr');tr.dataset.click='';tr.dataset.height=b.height
  if(fresh===b.height)tr.className='new'
- tr.innerHTML=`<td><button>${height(b.height)}</button></td><td class="wide">${esc(stamp(b.timestamp))}</td><td>${num(b.txs)}</td><td></td><td class="wide"><code>${esc(short(b.stateRoot))}</code></td>`
+ tr.innerHTML=`<td><button>${height(b.height)}</button></td><td class="wide">${esc(b.timestamp<1e9?num(b.timestamp)+' s (node monotonic clock)':stamp(b.timestamp))}</td><td>${num(b.txs)}</td><td></td><td class="wide"><code>${esc(short(b.stateRoot))}</code></td>`
  tr.onclick=()=>showBlock(b);body.insertBefore(tr,body.rows[i]||null)
  }
  tr.onclick=()=>showBlock(b)
@@ -3191,7 +3328,7 @@ document.addEventListener('pointerdown',e=>{if(e.target.closest('#bars,#blockRow
 
 
 // Explorer & Private TX Viewer
-const viewerLink=id=>'#explorer/tx/'+encodeURIComponent(id)
+const viewerLink=id=>'#tx/'+encodeURIComponent(id)
 function transactions(){
  view.innerHTML=`<section class="openSection stack"><div class="between"><h2>Black-Box Transactions</h2><small>Latest 25 records</small></div>
  <form id="lookup" class="tools"><input type="search" required aria-label="Transaction identifier" placeholder="Transaction ID, nullifier, or commitment" autocomplete="off"><button class="primary">Lookup</button></form>
@@ -3206,36 +3343,60 @@ function transactions(){
  }
 }
 function drawTransactions(txs){
- html('txRows',txs.map(t=>`<tr data-click><td><a href="${esc(viewerLink(t.tx_id))}"><code>${esc(short(t.tx_id))}</code></a></td><td>${height(t.height)}</td><td class="wide">${esc(stamp(t.timestamp??t.time))}</td><td class="wide"><code>${esc(short(t.commitment))}</code></td><td>${cash(t.fee_usdc)}</td></tr>`).join('')||empty('No transactions yet.'))
+ html('txRows',txs.map(t=>`<tr data-click><td><a href="${esc(viewerLink(t.tx_id))}"><code>${esc(short(t.tx_id))}</code></a></td><td>${height(t.height)}</td><td class="wide">${esc(stamp(t.timestamp??t.time))}</td><td class="wide"><code>${esc(short(t.commitment))}</code></td><td>${money(t.fee_usdc)}</td></tr>`).join('')||empty('No transactions yet.'))
  Array.from($('txRows').rows).forEach((row,i)=>{if(txs[i])row.onclick=e=>{if(!e.target.closest('a'))location.hash=viewerLink(txs[i].tx_id)}})
+}
+function activityText(value){
+ const labels={'Zastakováno (PoS)':'Staked','Připsáno':'Credited','Přijato (Black-Box)':'Received','Black-Box potvrzeno':'Confirmed','Příchozí 0zk převod':'Incoming 0zk transfer','Odměny z reálných poplatků':'Fee rewards'}
+ const text=String(value??'')
+ return Object.hasOwn(labels,text)?labels[text]:text.replace(/^PoS Delegace/,'Delegation').replace(/^Odměny z .*poplatků$/,'Fee rewards')
 }
 async function viewer(id){
  const g=generation
- const back='<a class="txBack" href="#explorer/txs">← Zpět na transakce</a>'
- view.innerHTML=back+'<section class="card" id="txLoading">Načítám transakci…</section>'
+ const back='<a class="txBack" href="#explorer/txs">← Transactions</a>'
+ view.innerHTML=back+'<section class="card" id="txLoading">Loading transaction…</section>'
  let t
  try{t=(await api('tx?id='+encodeURIComponent(id))).tx}
  catch(e){if(g===generation)set('txLoading',e.message);return}
  if(g!==generation)return
- const facts=[['Blok',height(t.height)],['Čas',esc(stamp(t.timestamp??t.time))],['Poplatek',cash(t.fee_usdc)],['Velikost',num(t.ciphertext_bytes)+' B']]
- const table=rows=>details(rows).replace('<dl>','<dl class="txData">')
- view.innerHTML=back+`<article class="card txSheet">
- <div class="txTop"><div class="row txTitle"><h2>Detail transakce</h2><span class="txBadge">Black-Box</span></div><div id="txAction"></div></div>
- <div class="txId" aria-label="ID transakce">${code(t.tx_id)}</div>
- <div class="txFacts">${facts.map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('')}</div>
+ const own=lastWalletData?.history?.find(x=>x.tx_id===t.tx_id)
+ const table=rows=>details(rows).replace('<dl>','<dl class="txGrid">')
+ view.innerHTML=back+`<article class="txDetail">
+ <div class="txSummary">
+  <div class="txIdentity">
+   <div class="row"><h2 id="txKind">Shielded transaction</h2><span class="tag" id="txStatus">Indexed</span></div>
+   <div id="txValue">Encrypted</div>
+   <div class="txMeta"><a href="#block/${encodeURIComponent(t.height)}">Block ${height(t.height)} ↗</a><time>${esc(stamp(t.timestamp??t.time))}</time></div>
+  </div>
+  <div class="keyTools"><div id="txAction"></div></div>
+ </div>
  <section id="private"></section>
- <h3>Technické údaje</h3>
- ${table([['Typ důkazu',esc(t.proof_type)],['Commitment',code(t.commitment)],['Nullifier',code(t.nullifier)],['Šifrovaná data (hex)',code(t.ciphertext_hex)]])}
- </article>`
+ <div class="txOverview">
+  <div><small>Transaction fee</small><strong>${money(t.fee_usdc)}</strong></div>
+  <div><small>Settlement</small><strong id="settlementState" data-height="${Number(t.height)}">${settlement(t.height)}</strong></div>
+  <div><small>Proof type</small><strong>${esc(t.proof_type||'Unavailable')}</strong></div>
+ </div>
+ <section><h3>Technical details</h3>
+ ${table([['Transaction hash',code(t.tx_id)],['Commitment',code(t.commitment)],['Nullifier',code(t.nullifier)],['Ciphertext',t.ciphertext_hex?`<details><summary>View encrypted data</summary>${code(t.ciphertext_hex)}</details>`:'—']])}
+ </section></article>`
+ function showOwnedSummary(w){
+ if(g!==generation)return
+ const entry=w.history?.find(x=>x.tx_id===t.tx_id)
+ if(!entry)return
+ set('txKind',kinds[entry.kind]||'Transaction')
+ set('txStatus',activityText(entry.status)||'Indexed')
+ $('txStatus').classList.toggle('ok',/staked|confirmed|credited|received|completed/i.test($('txStatus').textContent))
+ html('txValue',money(entry.amount_usdc))
+ }
+ if(own)showOwnedSummary(lastWalletData);else api('wallet').then(showOwnedSummary).catch(()=>{})
  function lockTx(){
  $('private').replaceChildren()
- $('txAction').innerHTML=`<button class="primary" id="decrypt">Dešifrovat ${icon('key')}</button>`
+ $('txAction').innerHTML=`<button class="primary" id="decrypt">Decrypt with Viewing Key ${icon('key')}</button>`
  $('decrypt').onclick=()=>{
- panel('Dešifrovat transakci',`<p class="muted">Použijte klíč <b>txvk_</b> pro tuto transakci. Hlavní klíč <b>vk_</b> zpřístupňuje všechny transakce peněženky.</p>
+ $('private').innerHTML=`<p>Use a single-TX key or a master key. The connected server receives the key. Only use a trusted connection.</p>
  <form id="unlock" class="stack" autocomplete="off">
- ${field('viewing_key','Viewing Key','type="password" placeholder="txvk_… nebo vk_…" required pattern="(txvk|vk)_.+"')}
- <small>Klíč odešlete připojenému serveru. Používejte pouze důvěryhodný uzel.</small><button class="primary">Dešifrovat</button></form>`)
- modal.classList.add('txDialog')
+ ${field('viewing_key','Viewing Key','type="password" placeholder="txvk_… or vk_…" required pattern="(txvk|vk)_.+"')}
+ <button class="primary">Decrypt</button></form><div class="notice error" id="modalError"></div>`
  const form=$('unlock');form.elements.viewing_key.focus()
  form.onsubmit=e=>{
  e.preventDefault()
@@ -3243,12 +3404,11 @@ async function viewer(id){
  const input=form.elements.viewing_key,viewing_key=input.value.trim()
  input.value=''
  const result=await api('tx/decrypt',{tx_id:t.tx_id,viewing_key})
- if(g!==generation||!modal.open||!form.isConnected||document.hidden)return
- if(result.tx_id!==t.tx_id||!result.decrypted)throw Error('Odpověď neodpovídá transakci.')
+ if(g!==generation||!form.isConnected||document.hidden)return
+ if(result.tx_id!==t.tx_id||!result.decrypted)throw Error('Transaction mismatch.')
  const d=result.decrypted
- modal.close()
- $('private').innerHTML=`<h3>Soukromé údaje</h3>${table([['Částka',cash(d.amount_usdc)],['Příjemce',code(d.recipient)],['Odesílatel',code(d.sender_shielded)],['Memo',esc(d.memo||'—')],['Stav',esc(d.status)]])}`
- $('txAction').innerHTML='<button class="primary" id="lock">Skrýt údaje '+icon('close')+'</button>'
+ $('private').innerHTML=`<h3>Private details</h3>${table([['Amount',money(d.amount_usdc)],['Recipient',code(d.recipient)],['Sender',code(d.sender_shielded)],['Memo',esc(d.memo||'—')],['Status',esc(activityText(d.status))]])}`
+ $('txAction').innerHTML='<button class="primary" id="lock">Hide details '+icon('close')+'</button>'
  $('lock').onclick=lockTx
  },'modalError')
  }
@@ -3263,14 +3423,14 @@ function settlements(){
 }
 function drawSettlements(s){
  set('sOnchain',height(s.onchain_height))
- set('sEscrow',cash(s.escrow_usdc||0))
+ html('sEscrow',money(s.escrow_usdc||0))
  set('sCadence','Every '+num(s.settle_every_blocks||200)+' blocks')
  set('sCadenceHint','Local height '+height(s.local_height))
  const list=s.settlements||[]
  set('sCount',num(list.length))
  if(s.rollup_address)html('sRollupLink',arb(s.rollup_address))
  html('settlementRows',list.map(b=>`<tr>
-  <td><strong>${height(b.l3_height)}</strong>${b.blocks_covered?` <small class="muted">(+${num(b.blocks_covered)})</small>`:''}</td>
+  <td>${chain("Arbitrum")}<a href="#block/${Number(b.l3_height)}">${height(b.l3_height)}</a>${b.blocks_covered?` <small class="muted">(+${num(b.blocks_covered)})</small>`:''}</td>
   <td class="mono">${num(b.arb_block||0)}</td>
   <td><code title="${esc(b.state_root)}">${esc(short(b.state_root))}</code>${b.state_root?copyBtn(b.state_root):''}</td>
   <td><code title="${esc(b.commitment_root)}">${esc(short(b.commitment_root))}</code>${b.commitment_root?copyBtn(b.commitment_root):''}</td>
@@ -3288,17 +3448,28 @@ function toMicro(raw){
  if(!Number.isSafeInteger(n)||n<=0)throw Error('Invalid USDC amount.')
  return n
 }
-function openHistory(entry){
- const t=entry
- panel(kinds[t.kind]||'Transaction Details',details([['Time',esc(t.time)],['Amount',cash(t.amount_usdc)],['Destination',esc(t.target)],['Block',height(t.height)],['Status',esc(t.status)],['Memo',esc(t.memo||'—')],['Transaction ID',code(t.tx_id)],['Commitment',code(t.commitment)],['Nullifier',code(t.nullifier)]])+(
- t.tx_id?`<a href="${esc(viewerLink(t.tx_id))}">Open in TX Viewer ↗</a><button class="primary" id="scope" style="white-space:normal">Generate Single-TX Viewing Key</button><div class="stack" id="scoped" hidden>${secret('singleKey','Single-Transaction Viewing Key')}<small>This key reveals only this single transaction and never exposes other wallet activity.</small></div>`:
- '<p class="notice">No TX ID recorded for this entry.</p>'))
+function openHistory(t){
+ const rows=[['Status',esc(activityText(t.status)||'—')],['Time',esc(stamp(t.timestamp??t.time))]]
+ if(t.target)rows.push(['Destination',esc(activityText(t.target))])
+ if(t.memo)rows.push(['Memo',esc(t.memo)])
+ if(t.height>0)rows.push(['Block',height(t.height)])
+ if(t.fee_usdc!=null)rows.push(['Fee',money(t.fee_usdc)])
+ if(t.tx_id)rows.push(['Transaction ID',`<div class="copy"><code title="${esc(t.tx_id)}">${esc(short(t.tx_id))}</code>${copyBtn(t.tx_id)}</div>`])
+ panel(kinds[t.kind]||'Wallet activity',`<div class="receipt">
+  <div class="receiptAmount">${money(t.amount_usdc)}</div>
+  ${details(rows)}
+  ${t.tx_id?`<div class="receiptFooter">
+   <button id="scope">${icon('key')}Generate Single-TX Viewing Key</button>
+   <div id="scoped" hidden>${secret('singleKey','Single-TX Viewing Key')}<small>Anyone with this key can view the private details of this transaction.</small></div>
+   <a class="button primary" id="openExplorer" href="${esc(viewerLink(t.tx_id))}">View in Explorer ↗</a>
+  </div>`:'<small class="muted">No transaction ID is available for this wallet entry.</small>'}
+ </div>`)
  if(!t.tx_id)return
  $('scope').onclick=e=>{
  const b=e.currentTarget
  action(b,async()=>{
  const d=await api('wallet/tx-viewing-key',{tx_id:t.tx_id})
- if(!b.isConnected)return
+ if(!modal.open||!b.isConnected)return
  if(d.tx_id!==t.tx_id||d.scope!=='single_tx_only'||!d.tx_viewing_key?.startsWith('txvk_'))throw Error('Could not verify key scope.')
  $('singleKey').value=d.tx_viewing_key;$('scoped').hidden=false;b.hidden=true
  },'modalError')
@@ -3391,23 +3562,23 @@ async function claimCctpWithdraw(w,btn){
  refreshWallet()
 }
 const dismissedCctp=new Set(JSON.parse(localStorage.getItem('lc_cctp_dismissed_v2')||'[]'))
-let activeModalTransfer=null,lastDockHtml='',lastWalletData=null,dockBaselineReady=false
+const directDeposits=new Map()
+let lastDockHtml='',lastWalletData=null,dockBaselineReady=null
 function saveDismissed(){try{localStorage.setItem('lc_cctp_dismissed_v2',JSON.stringify([...dismissedCctp].slice(-120)))}catch{}}
 function dismissCctp(id){
  dismissedCctp.add(id);lastDockHtml='';saveDismissed()
  if(lastWalletData)renderCctpDock(lastWalletData)
 }
-function showProgressModal(title,subtitle,pct,steps,linksHtml){
- activeModalTransfer={title,subtitle,pct,steps,linksHtml}
- panel(title,`<div class="stack">
+function showProgress(title,subtitle,pct,steps,linksHtml){
+ const bridge=pct<100
+ walletPopup(title,`<div id="progress" role="status" class="stack">
   <div class="between"><span><i class="cctpDot ${pct>=100?'done':''}"></i>${esc(subtitle)}</span><span class="tag ok">${pct>=100?'Completed ✓':'In Progress'}</span></div>
   <div class="cctpBar"><div class="cctpFill ${pct>=100?'done':''}" style="width:${pct}%"></div></div>
   <div class="cctpSteps">${steps.map((s,i)=>`<span class="${i<=Math.floor(pct/34)?'on':''}">${esc(s)}</span>`).join('')}</div>
   ${linksHtml?`<div class="cctpLinks">${linksHtml}</div>`:''}
-  <small class="muted">You can safely close this window — live progress will move to the bottom-right corner.</small>
-  <button class="primary" id="minimizeProgress">Minimize to Corner</button>
- </div>`)
- $('minimizeProgress').onclick=()=>modal.close()
+ </div>`,bridge)
+ $('modalError').insertAdjacentHTML('beforebegin','<button class="primary" id="done">Back to wallet</button>')
+ $('done').onclick=()=>modal.close()
 }
 function updateWalletPill(w){
  if(!w)return
@@ -3422,23 +3593,16 @@ function updateWalletPill(w){
    <span class="row" style="gap:9px;min-width:0"><span class="wPillIcon">${icon('wallet')}</span><span><div class="wPillName">${esc(a.name.replace(/\s*\(Default\)$/i,''))}</div><div class="wPillAddr">${esc(short(a.shielded_address))}</div></span></span>
    ${(a.id===w.active_account_id||(!w.active_account_id&&accs.length===1))?'<span style="color:var(--jade);font-weight:700">✓</span>':''}
   </button>`).join('')}
-  <button type="button" class="wPopAdd" id="wPopAddBtn"><span style="font-size:16px;line-height:1;color:var(--muted)">+</span><span>Add</span></button>
+  <button type="button" class="wPopAdd" id="wPopAddBtn"><span style="font-size:16px;line-height:1;color:var(--muted)">+</span><span>Add Account</span></button>
   <div class="wPopSep"></div>
-  <a href="#wallet" class="wPopItem" id="wPopOpenWallet">${icon('wallet')}<span>Wallet</span></a>
-  <button type="button" class="wPopItem" id="wPopSeed">${icon('key')}<span>12-Word Seed</span></button>
-  <button type="button" class="wPopItem" id="wPopVk">${icon('stateless_verify')}<span>Viewing Key</span></button>`
+  <a href="#wallet" class="wPopItem" id="wPopOpenWallet">${icon('wallet')}<span>Open Wallet</span></a>
+  <a class="wPopItem" href="#wallet/security" id="securityLink">${icon('key')}Security &amp; Keys</a>`
  pop.querySelectorAll('[data-sw-acc]').forEach(b=>b.onclick=async()=>{
   pop.hidden=true
-  try{await api('wallet/accounts/switch',{account_id:b.dataset.swAcc});const nw=await api('wallet');updateWalletPill(nw);if(route==='wallet')refreshWallet()}catch(e){toast(e.message)}
+  try{await api('wallet/accounts/switch',{account_id:b.dataset.swAcc});const nw=await api('wallet');updateWalletPill(nw);navigate()}catch(e){toast(e.message)}
  })
- $('wPopAddBtn').onclick=()=>{pop.hidden=true;openAddAccountModal()}
- $('wPopOpenWallet').onclick=()=>{pop.hidden=true}
- $('wPopSeed').onclick=()=>{pop.hidden=true;openSeedBackup()}
- $('wPopVk').onclick=()=>{
-  pop.hidden=true
-  panel('Master Viewing Key',`<p>This key decrypts private details for all transactions in the active account.</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>To share a single payment, generate a single-TX Viewing Key inside that transaction's detail view.</span></div>`)
-  $('master').value=lastWalletData?.viewing_key||''
- }
+ $('wPopAddBtn').onclick=()=>{pop.hidden=true;location.hash='#wallet/security/add'}
+ $('wPopOpenWallet').onclick=$('securityLink').onclick=()=>{pop.hidden=true}
 }
 if($('wPillMain'))$('wPillMain').onclick=()=>{if($('wPop'))$('wPop').hidden=true;location.hash='#wallet'}
 if($('wPillDrop'))$('wPillDrop').onclick=e=>{e.stopPropagation();const p=$('wPop');if(p)p.hidden=!p.hidden}
@@ -3449,8 +3613,8 @@ function renderCctpDock(w){
  lastWalletData=w
  updateWalletPill(w)
  // On first load, silently baseline all ALREADY-completed historical transfers so old TXs never flood the corner!
- if(!dockBaselineReady){
-  dockBaselineReady=true
+ if(dockBaselineReady!==w.shielded_address){
+  dockBaselineReady=w.shielded_address
   let added=false
   for(const inc of (w.incoming_transfers||[])){const id='inc:'+(inc.tx_id||inc.time+'_'+inc.amount_usdc);if(!dismissedCctp.has(id)){dismissedCctp.add(id);added=true}}
   for(const d of (w.cctp_deposits||[])){if(d.status==='completed'){const id='dep:'+d.tx_hash;if(!dismissedCctp.has(id)){dismissedCctp.add(id);added=true}}}
@@ -3459,12 +3623,17 @@ function renderCctpDock(w){
  }
  const cards=[]
  const claimMap=[]
+ for(const [tx,deposit] of directDeposits){
+  if(dismissedCctp.has('direct:'+tx)){directDeposits.delete(tx);continue}
+  cards.push(`<div class="cctpCard"><div class="cctpHead"><span>${chain('Arbitrum')}Deposit ${money(deposit.amount)}</span><button class="cctpClose" data-dismiss="direct:${esc(tx)}" aria-label="Dismiss">×</button></div>
+  <div class="cctpLinks"><span>${esc(deposit.status)}</span><a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${esc(tx)}">Arbiscan ↗</a></div></div>`)
+ }
  // 1. Newly arrived incoming 0zk transfer notifications
  for(const inc of (w.incoming_transfers||[]).slice(0,2)){
   const id='inc:'+(inc.tx_id||inc.time+'_'+inc.amount_usdc)
   if(dismissedCctp.has(id))continue
   cards.push(`<div class="cctpCard">
-   <div class="cctpHead"><span><i class="cctpDot done"></i>Received +${cash(inc.amount_usdc)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Hide">×</button></div>
+   <div class="cctpHead"><span><i class="cctpDot done"></i>Received +${money(inc.amount_usdc)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Hide">×</button></div>
    <div class="cctpBar"><div class="cctpFill done" style="width:100%"></div></div>
    <div class="cctpLinks"><small class="muted">${esc(inc.memo||'Private 0zk transfer')} · ${esc(inc.time)}</small>${inc.tx_id?`<a href="${esc(viewerLink(inc.tx_id))}">View TX ↗</a>`:''}</div>
   </div>`)
@@ -3476,7 +3645,7 @@ function renderCctpDock(w){
   const done=d.status==='completed',pct=done?100:60
   const ch=BRIDGE_CHAINS[d.source_chain]
   cards.push(`<div class="cctpCard">
-   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Deposit ${cash(d.amount_usdc)} · ${esc(ch?.name||d.source_chain)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Hide">×</button></div>
+   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Deposit ${money(d.amount_usdc)} · ${chain(ch?.name||'Arbitrum')}${esc(ch?.name||d.source_chain)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Hide">×</button></div>
    <div class="cctpBar"><div class="cctpFill ${done?'done':''}" style="width:${pct}%"></div></div>
    <div class="cctpSteps"><span class="on">1. Burned</span><span class="on">2. Circle Attestation</span><span class="${done?'on':''}">3. Escrow 1:1</span></div>
    <div class="cctpLinks">
@@ -3486,7 +3655,7 @@ function renderCctpDock(w){
  }
  // 3. Active & newly completed CCTP withdrawals
  for(const x of (w.cctp_withdrawals||[]).slice(0,3)){
-  if(!x.dest_chain||x.dest_chain==='arbitrum-sepolia')continue
+  if(!x.dest_chain)continue
   const id='wd:'+(x.nullifier||x.cctp_burn_tx||x.time)
   const st=x.cctp_status||'queued'
   if(dismissedCctp.has(id))continue
@@ -3494,17 +3663,18 @@ function renderCctpDock(w){
   const pct=done?100:claim?85:att?60:25
   const ch=BRIDGE_CHAINS[x.dest_chain]
   const claimIdx=claim?(claimMap.push(x)-1):-1
-  const statusTxt=done?'Delivered ✓':claim?'Ready to Claim':att?'Circle Attestation…':'Queued on L3'
+  const statusTxt=st==='insufficient_escrow'?'Insufficient escrow':done?'Delivered ✓':claim?'Ready to Claim':att?'Circle Attestation…':'Queued on L3'
   cards.push(`<div class="cctpCard">
-   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Withdraw ${cash(x.amount_usdc)} → ${esc(ch?.name||x.dest_chain)}</span><div class="row"><span class="tag">${esc(statusTxt)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Hide">×</button></div></div>
+   <div class="cctpHead"><span><i class="cctpDot ${done?'done':''}"></i>Withdraw ${money(x.amount_usdc)} → ${chain(ch?.name||'Arbitrum')}${esc(ch?.name||x.dest_chain)}</span><div class="row"><span class="tag">${esc(statusTxt)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Hide">×</button></div></div>
    <div class="cctpBar"><div class="cctpFill ${done?'done':''}" style="width:${pct}%"></div></div>
-   <div class="cctpSteps"><span class="on">1. L3 Queue</span><span class="${att||claim||done?'on':''}">2. Circle CCTP</span><span class="${done?'on':''}">3. Delivered</span></div>
+   <div class="cctpSteps"><span class="on">1. L3 Queue</span><span class="${att||claim||done?'on':''}">${ch?.direct?'2. Arbitrum':'2. Circle CCTP'}</span><span class="${done?'on':''}">3. Delivered</span></div>
    <div class="cctpLinks">
     ${x.cctp_burn_tx?`<a target="_blank" rel="noopener noreferrer" href="https://testnet.routescan.io/tx/${esc(x.cctp_burn_tx)}">CCTP Explorer ↗</a>`:`<small class="muted">Waiting for Arbitrum batch</small>`}
     ${claim?`<button class="primary tiny" data-dock-claim="${claimIdx}">Claim USDC</button>`:(x.dest_tx&&ch?`<a target="_blank" rel="noopener noreferrer" href="${ch.explorer}/tx/${esc(x.dest_tx)}">${esc(ch.name.split(' ')[0])}Scan ↗</a>`:(done?'<small class="muted">Completed</small>':''))}
    </div></div>`)
  }
  const nextHtml=cards.join('')
+ if($('inlineDock')&&$('progress')&&cards.length)$('progress').hidden=true
  dock.hidden=!cards.length
  if(nextHtml===lastDockHtml)return
  lastDockHtml=nextHtml
@@ -3516,72 +3686,71 @@ function renderSeedGrid(mnemonic){
  const words=String(mnemonic||'').trim().split(/\s+/).filter(Boolean)
  return `<div class="seedGrid">${words.map((w,i)=>`<span class="seedWord"><i>${i+1}.</i>${esc(w)}</span>`).join('')}</div>`
 }
-function openSeedBackup(){
- action($('seedBtn')||$('wPopSeed'),async()=>{
-  const d=await api('wallet/accounts/reveal-seed',{})
-  panel('12-Word Recovery Seed',`<p class="muted">Account: <strong>${esc(d.name)}</strong>. Write these 12 words down and store them offline. Anyone with this phrase can control this shielded account.</p>${renderSeedGrid(d.mnemonic)}<div class="row"><button class="primary" data-copy="${esc(d.mnemonic)}">${icon('copy')}Copy 12 Words</button><button id="closeSeed">Done</button></div>`)
-  $('closeSeed').onclick=()=>modal.close()
- },'alert')
-}
-function openAddAccountModal(){
- panel('Add Wallet Account',`<div class="bridgeTabs"><button type="button" id="tabGenSeed" aria-pressed="true">Create New (12-Word Seed)</button><button type="button" id="tabImpSeed" aria-pressed="false">Import 12-Word Seed</button></div>
+function securityPage(){
+ const g=generation
+ workflow('Security & Keys',`<p>${esc(wallet.account_name)} · ${esc(short(activeShielded()))}</p>
+ ${secret('master','Master Viewing Key')}<small>This key reveals activity across this account. Share a single-TX key instead.</small>
+ <h3>12-Word Recovery Seed</h3><p>Anyone with these words can control your account. Stop screen sharing and keep the backup offline. Verify recovery before funding.</p>
+ <button id="seedBtn">Reveal recovery seed</button><div class="stack" id="seedWords"></div>
+ <h3 id="management">Account management</h3><div class="bridgeTabs"><button type="button" id="tabGenSeed" aria-pressed="true">Create New (12-Word Seed)</button><button type="button" id="tabImpSeed" aria-pressed="false">Import 12-Word Seed</button></div>
  <form id="addAccForm" class="stack" autocomplete="off">
   ${field('name','Account Name','placeholder="e.g. Savings or Trading" maxlength="48"')}
-  <div id="impSeedWrap" hidden><label>12-Word Recovery Seed Phrase<textarea name="mnemonic" rows="3" placeholder="word1 word2 word3 ... (12 words separated by spaces)" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></textarea></label></div>
+  <div id="impSeedWrap" hidden><label>12-Word Recovery Seed Phrase<textarea name="mnemonic" rows="3" placeholder="word1 word2 word3 ... (12 words separated by spaces)" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"></textarea></label><label><input type="checkbox" name="legacy"> Restore legacy LeanChain words without BIP-39 validation</label></div>
   <small id="seedHint" class="muted">A fresh cryptographically random 12-word BIP-39 recovery phrase will be generated for your new shielded 0zk account.</small>
   <button class="primary" type="submit" id="addAccGo">Create Account</button>
  </form>`)
+ $('master').value=activeViewingKey()
+ if(route.endsWith('/add'))$('management').scrollIntoView()
+ $('seedBtn').onclick=()=>confirmOp('Reveal recovery seed?', '<p>Only continue in private. Never send these words to anyone.</p>',async()=>{
+ const d=await api('wallet/accounts/reveal-seed',{})
+ if(g!==generation||document.hidden||d.account_id!==wallet.active_account_id)return
+ const area=$('seedWords')
+ area.innerHTML=(d.matches_account?'':'<strong class="notice error">These words are not verified for this account. Do not rely on them for recovery.</strong>')+renderSeedGrid(d.mnemonic)+'<button id="hideSeed">Hide words</button>'
+ const hide=()=>area.replaceChildren()
+ $('hideSeed').onclick=hide
+ setTimeout(hide,30000)
+ })
  let importMode=false
  $('tabGenSeed').onclick=()=>{importMode=false;$('tabGenSeed').setAttribute('aria-pressed','true');$('tabImpSeed').setAttribute('aria-pressed','false');$('impSeedWrap').hidden=true;set('addAccGo','Create Account');set('seedHint','A fresh cryptographically random 12-word BIP-39 recovery phrase will be generated for your new shielded 0zk account.')}
- $('tabImpSeed').onclick=()=>{importMode=true;$('tabGenSeed').setAttribute('aria-pressed','false');$('tabImpSeed').setAttribute('aria-pressed','true');$('impSeedWrap').hidden=false;set('addAccGo','Import Account');set('seedHint','Enter your existing 12-word (or 24-word) BIP-39 seed phrase to deterministically derive its 0zk address & Viewing Key.')}
+ $('tabImpSeed').onclick=()=>{importMode=true;$('tabGenSeed').setAttribute('aria-pressed','false');$('tabImpSeed').setAttribute('aria-pressed','true');$('impSeedWrap').hidden=false;set('addAccGo','Import Account');set('seedHint','Use an English BIP-39 phrase created for LeanChain. Address derivation is LeanChain-specific. Never import a funded external wallet.')}
  $('addAccForm').onsubmit=e=>{
   e.preventDefault()
   action(e.submitter,async()=>{
    const fd=Object.fromEntries(new FormData($('addAccForm')))
-   const payload={name:fd.name||''}
+   const payload={name:fd.name||'',validate_bip39:!fd.legacy}
    if(importMode){
     const words=(fd.mnemonic||'').trim().split(/\s+/).filter(Boolean)
-    if(words.length!==12&&words.length!==24)throw Error('Please enter exactly 12 (or 24) seed words.')
+    if(!words.length||![12,24].includes(words.length))throw Error('Please enter exactly 12 (or 24) seed words.')
     payload.mnemonic=words.join(' ')
    }
-   const d=await api('wallet/accounts/create',payload)
-   await refreshWallet()
-   if(!importMode&&d.mnemonic){
-    panel('Back Up Your 12-Word Seed',`<p class="muted">Account <strong>${esc(d.name)}</strong> created! Save these 12 words securely — you can use them to restore this account anytime.</p>${renderSeedGrid(d.mnemonic)}<div class="row"><button class="primary" data-copy="${esc(d.mnemonic)}">${icon('copy')}Copy 12 Words</button><button id="seedSaved">I Saved It</button></div>`)
-    $('seedSaved').onclick=()=>modal.close()
-   }else{
-    modal.close();toast(`Switched to ${d.name}`)
-   }
+   await api('wallet/accounts/create',payload)
+   if(g===generation){navigate();toast('Account active. Use Reveal recovery seed to back it up.')}
   },'modalError')
  }
 }
 function walletPage(){
  view.innerHTML=`<div class="notice error" id="walletIssue"></div>
  <div id="walletBody" hidden>
- <div class="between walletHead">
-  <div class="identity"><span class="avatar">${icon('wallet')}</span><div><h1 id="walletNameHeading">Wallet</h1><div id="address" class="row" style="margin-top:4px"></div></div></div>
-  <div class="row"><button class="ghost" id="seedBtn">${icon('key')}12-Word Seed</button><button class="ghost" id="masterOpen">${icon('stateless_verify')}Viewing Key</button></div>
- </div>
  <div class="walletHero">
-  <div><small class="muted">Available Balance</small><div class="big"><span id="balance">—</span><small>USDC</small></div></div>
-  <div class="row"><button class="primary" data-op="send">${icon('send')}Send</button><button id="receive">${icon('receive')}Receive</button><button data-op="bridge">${icon('bridge')}Bridge</button></div>
- </div>
- <div class="walletStrip">
-  <section class="walletTile"><div><div class="sub"><span>Staked</span><strong class="tag ok" id="stakeHint">0% APY</strong></div><div class="big" id="stake">—</div></div><button data-op="stake">${icon('stake')}Stake</button></section>
-  <section class="walletTile"><div><div class="sub"><span>Claimable Rewards</span></div><div class="big" id="rewards">—</div></div><button id="claim">${icon('claim')}Claim</button></section>
+  <div><small class="muted">Available Balance</small><div class="big">${coin}<span id="balance">—</span><small>USDC</small></div>
+   <div class="transferActions"><button class="primary" data-op="send">${icon('send')}Send</button><button id="receive">${icon('receive')}Receive</button><button data-op="bridge">${icon('bridge')}Bridge</button></div>
+  </div>
+  <div>
+   <section class="walletTile" aria-label="Staking">
+    <div><div class="sub">Staked <strong class="tag ok" id="stakeHint">0% APY</strong></div><div id="stake">—</div></div>
+    <button data-op="stake">${icon('stake')}Stake</button>
+    <div class="rewardLine">Claimable rewards <span id="rewards">—</span></div>
+    <button id="claim">${icon('claim')}Claim</button>
+   </section>
+  </div>
  </div>
  <section class="walletHistory"><div class="between"><h2>Transaction History</h2>
  <select id="filterHistory" aria-label="Filter operations"><option value="">All Operations</option>${Object.entries(kinds).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select></div>
  <div class="scroll"><table><thead><tr><th>Operation</th><th class="wide">Destination</th><th class="wide">Block</th><th class="statusCol">Status</th><th>Amount (USDC)</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
  </div><div id="loadingWallet">Loading wallet…</div>`
  $('filterHistory').onchange=renderHistory
- $('receive').onclick=receiveFunds
- $('seedBtn').onclick=openSeedBackup
- $('masterOpen').onclick=()=>{
- panel('Master Viewing Key',`<p>This key decrypts private details for all transactions in the active account.</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>To share a single payment with an auditor, generate a single-TX Viewing Key inside that transaction's detail view.</span></div>`)
- $('master').value=activeViewingKey()
- }
- view.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>operation(b.dataset.op))
+ $('receive').onclick=()=>openWalletPopup('receive')
+ view.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>openWalletPopup(b.dataset.op))
  $('claim').onclick=e=>action(e.currentTarget,async()=>{
  if(writeBusy)return
  writeBusy=true
@@ -3596,7 +3765,7 @@ function receiveFunds(){
  const size=qr.getModuleCount()
  let dots=''
  for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(qr.isDark(y,x))dots+=`M${x} ${y}h1v1h-1z`
- panel('Receive USDC',`<div class="receive">
+ walletPopup('Receive USDC',`<div class="receive">
  <svg class="qr" role="img" aria-label="Shielded address QR code" viewBox="-4 -4 ${size+8} ${size+8}" shape-rendering="crispEdges"><path fill="black" d="${dots}"/></svg>
  <div class="stack"><small>Your LeanChain 0zk Address</small><code>${esc(addr)}</code><button data-copy="${esc(addr)}">${icon('copy')}Copy Address</button></div></div>
  <div class="keyNote">${icon('stateless_verify')}<span>0zk addresses are for private transfers on LeanChain L3. To bring USDC from Ethereum, Arbitrum, Optimism, or Base, use Bridge → Deposit.</span></div>`)
@@ -3608,8 +3777,8 @@ function renderHistory(){
  const glyph=t.kind==='withdraw_hook'?'bridge':t.kind
  const sign=plus?'+':['send','stake','withdraw_hook'].includes(t.kind)?'−':''
  return `<tr data-click><td><button><span class="iconBox ${plus?'incoming':''}">${icon(glyph)}</span><span>${esc(kinds[t.kind]||t.kind)}<small>${esc(t.time)}</small></span></button></td>
- <td class="wide muted">${esc(short(t.target))}</td><td class="wide muted">${height(t.height)}</td><td class="statusCol muted">${esc(t.status)}</td>
- <td class="num ${plus?'incoming':''}">${sign}${num(t.amount_usdc,4)}${icon('arrow')}<small class="mobileStatus" style="display:none">${esc(t.status)}</small></td></tr>`
+ <td class="wide muted">${esc(short(activityText(t.target)))}</td><td class="wide muted">${height(t.height)}</td><td class="statusCol muted">${esc(activityText(t.status))}</td>
+ <td class="num ${plus?'incoming':''}">${coin}${sign}${num(t.amount_usdc,4)}<small class="mobileStatus" style="display:none">${esc(activityText(t.status))}</small></td></tr>`
  })
  html('historyRows',rows.join('')||empty(wallet.history.length?'No transactions match this filter.':'No transactions yet.'))
  Array.from($('historyRows').rows).forEach((tr,i)=>{if(list[i])tr.onclick=()=>openHistory(list[i])})
@@ -3623,14 +3792,11 @@ async function refreshWallet(){
  if(modal.open&&wallet&&(wallet.shielded_address!==w.shielded_address||wallet.viewing_key!==w.viewing_key))modal.close()
  wallet=w
  $('loadingWallet').hidden=true;$('walletBody').hidden=false;set('walletIssue','')
- set('balance',num(w.usdc_balance,4));set('stake',cash(w.staked_usdc));set('rewards',cash(w.pending_rewards_usdc))
+ set('balance',num(w.usdc_balance,4));html('stake',money(w.staked_usdc));html('rewards',money(w.pending_rewards_usdc))
  set('stakeHint',num(w.apy_est_pct,2)+'% APY')
  $('claim').disabled=!(w.pending_rewards_usdc>0)||writeBusy
- $('masterOpen').disabled=!activeViewingKey()
+
  $('receive').disabled=!activeShielded()
- if($('walletNameHeading'))set('walletNameHeading',(w.account_name||'Account 1').replace(/\s*\(Default\)$/i,''))
- const sh=activeShielded()
- html('address',`<span class="mono" title="${esc(sh)}">${esc(short(sh))}</span>${copyBtn(sh)}`)
  renderCctpDock(w)
  renderHistory()
  if($('operation'))$('operation').updateFunds()
@@ -3647,30 +3813,13 @@ function amountField(){
 function bridgeTabs(deposit){
  return `<div class="bridgeTabs"><button type="button" id="depositTab" aria-pressed="${deposit}">Deposit</button><button type="button" id="withdrawTab" aria-pressed="${!deposit}">Withdraw</button></div>`
 }
-let demoFunds=50000000,pendingBridge=null
+let demoFunds=50000000
 function bridgeWord(n){return BigInt(n).toString(16).padStart(64,'0')}
 function depositData(amount,note,data){
- if(!new RegExp('^'+hash+'$').test(note)||!BigInt(note))throw Error('Commitment musí obsahovat 32 bajtů a nesmí být nulový.')
- if(!/^0x(?:[\da-fA-F]{2}){1,2048}$/.test(data))throw Error('Šifrovaná data musí obsahovat 1 až 2 048 bajtů v hexadecimálním tvaru.')
+ if(!new RegExp('^'+hash+'$').test(note)||!BigInt(note))throw Error('Expected a nonzero 32-byte commitment.')
+ if(!/^0x(?:[\da-fA-F]{2}){1,2048}$/.test(data))throw Error('Expected 1–2048 bytes of hex data.')
  const bytes=data.slice(2)
  return '0xc71f3e07'+bridgeWord(amount)+note.slice(2)+bridgeWord(96)+bridgeWord(bytes.length/2)+bytes.padEnd(Math.ceil(bytes.length/64)*64,'0')
-}
-function bridgeReceipt(){
- const p=pendingBridge
- panel(p.approve?'Schválení USDC':'Vklad do escrow',`<p>${cash(p.amount/1e6)} · Arbitrum Sepolia</p><a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${p.tx}">Zobrazit transakci ↗</a><p role="status" id="receiptState">Čeká se na potvrzení sítě. Transakci neopakujte.</p><button class="primary" id="checkReceipt">Ověřit stav</button>`)
- const btn=$('checkReceipt')
- btn.onclick=()=>action(btn,async()=>{
- await p.check()
- const r=await p.request('eth_getTransactionReceipt',[p.tx])
- if(!btn.isConnected||!r)return
- if(r.transactionHash?.toLowerCase()!==p.tx.toLowerCase()||!['0x0','0x1'].includes(r.status))throw Error('Nelze ověřit potvrzení.')
- pendingBridge=null
- const ok=r.status==='0x1'
- set('receiptState',!ok?'Transakce selhala.':p.approve?'Částka schválena. Vklad ještě nebyl odeslán.':'Vklad do escrow potvrzen. Zůstatek vaší 0zk adresy se nezměnil.')
- btn.textContent=ok&&p.approve?'Pokračovat k vkladu':'Hotovo'
- btn.onclick=()=>ok&&p.approve?p.review():modal.close()
- },'modalError')
- btn.click()
 }
 const discoveredWallets=[]
 window.addEventListener('eip6963:announceProvider',e=>{
@@ -3682,9 +3831,9 @@ function listEvmProviders(){
  const out=[]
  const seen=new Set()
  if(window.keplr?.ethereum){out.push({name:'Keplr',provider:window.keplr.ethereum});seen.add(window.keplr.ethereum)}
- for(const w of discoveredWallets){if(!seen.has(w.provider)){out.push({name:w.info.name||'EVM Peněženka',provider:w.provider});seen.add(w.provider)}}
+ for(const w of discoveredWallets){if(!seen.has(w.provider)){out.push({name:w.info.name||'EVM wallet',provider:w.provider});seen.add(w.provider)}}
  if(window.ethereum&&!seen.has(window.ethereum)){
-  const n=window.ethereum.isMetaMask?'MetaMask':window.ethereum.isRabby?'Rabby':window.ethereum.isCoinbaseWallet?'Coinbase Wallet':'Prohlížečová EVM peněženka'
+  const n=window.ethereum.isMetaMask?'MetaMask':window.ethereum.isRabby?'Rabby':window.ethereum.isCoinbaseWallet?'Coinbase Wallet':'Browser EVM wallet'
   out.push({name:n,provider:window.ethereum})
  }
  return out
@@ -3704,7 +3853,7 @@ async function ensureChain(prov,c){
  catch(e){
   if(e?.code===4902||/unrecognized|not added/i.test(e?.message||'')){
    await prov.request({method:'wallet_addEthereumChain',params:[{chainId:c.chainIdHex,chainName:c.name,nativeCurrency:{name:'ETH',symbol:'ETH',decimals:18},rpcUrls:[c.rpc],blockExplorerUrls:[c.explorer]}]})
-  }else throw Error(`Přepněte peněženku na síť ${c.name} (${c.chainId}).`)
+  }else throw Error(`Switch your wallet to ${c.name} (${c.chainId}).`)
  }
 }
 function cctpBurnData(amount,destDomain,mintRecipient,burnToken){
@@ -3718,15 +3867,15 @@ function randomHex(bytes){
 
 function depositDialog(){
  if(writeBusy)return
- if(pendingBridge)return bridgeReceipt()
+
  const providers=listEvmProviders()
  const chainOpts=Object.values(BRIDGE_CHAINS).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')
  const walletBtns=providers.length
   ? providers.map((p,i)=>`<button type="button" class="${i===0?'primary':''}" data-widx="${i}">Connect ${esc(p.name)}</button>`).join('')
   : `<button id="connectEvm" class="primary">Connect Browser Wallet</button>`
- panel('Bridge',bridgeTabs(true)+`<div class="stack tight"><label>Source Chain<select id="depChain">${chainOpts}</select></label></div><div id="depositFields" class="stack tight">${walletBtns}</div>`)
+ walletPopup('Bridge',bridgeTabs(true)+`<div class="stack tight"><label>Source Chain<select id="depChain">${chainOpts}</select></label></div><div id="depositFields" class="stack tight">${walletBtns}</div>`,true)
  $('withdrawTab').onclick=()=>operation('bridge')
- const box=$('depositFields'),chainSel=$('depChain')
+ const box=$('depositFields'),chainSel=$('depChain');chainPicker(chainSel)
  let provider=connectedEvm.provider||providers[0]?.provider||window.keplr?.ethereum||window.ethereum
  const request=(method,params=[])=>provider.request({method,params})
  const call=(to,data)=>request('eth_call',[{to,data},'latest'])
@@ -3759,12 +3908,15 @@ function depositDialog(){
     writeBusy=true
     try{
      const {balance,allowed,spender,chain}=await funds()
+     if(!form.isConnected)return
      if(balance<BigInt(amount))throw Error('Insufficient USDC balance.')
      if(allowed<BigInt(amount)){
       toast('Approving USDC in wallet…')
       const apTx=await request('eth_sendTransaction',[{from:account,to:chain.usdc,data:'0x095ea7b3'+bridgeWord(spender)+bridgeWord(amount)}])
       for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,1500));const r=await request('eth_getTransactionReceipt',[apTx]);if(r&&r.status==='0x1')break;if(r&&r.status==='0x0')throw Error('USDC approval failed.')}
      }
+     if(!form.isConnected||chain!==curChain())return
+     await check()
      const note=form.elements.note.value,cipher=form.elements.cipher.value
      let txData,toAddr
      if(chain.direct){
@@ -3778,11 +3930,23 @@ function depositDialog(){
      const tx=await request('eth_sendTransaction',[{from:account,to:toAddr,data:txData}])
      if(!chain.direct){
       await api('l3/cctp/deposit',{source_chain:chain.id,source_domain:chain.domain,tx_hash:tx,amount,note_commitment:note,ciphertext:cipher})
-      showProgressModal('Circle CCTP Deposit',`${cash(amount/1e6)} from ${chain.name}`,55,['1. Burned','2. Circle Attestation','3. Escrow 1:1'],`<a target="_blank" rel="noopener noreferrer" href="https://testnet.routescan.io/tx/${esc(tx)}">Track on CCTP Explorer ↗</a>`)
+      if(!form.isConnected)return
+      showProgress('Circle CCTP Deposit',`${cash(amount/1e6)} from ${chain.name}`,55,['1. Burned','2. Circle Attestation','3. Escrow 1:1'],`<a target="_blank" rel="noopener noreferrer" href="https://testnet.routescan.io/tx/${esc(tx)}">Track on CCTP Explorer ↗</a>`)
       refreshWallet();return
      }
-     showProgressModal('Direct Escrow Deposit',`${cash(amount/1e6)} on Arbitrum Sepolia`,80,['1. Submitted','2. Locked 1:1','3. Credited'],`<a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${esc(tx)}">View on Arbiscan ↗</a>`)
-     refreshWallet()
+     const item={amount:amount/1e6,status:'Submitted · waiting for receipt'}
+     directDeposits.set(tx,item)
+     if(form.isConnected&&modal.open)showProgress('Arbitrum Deposit',cash(item.amount),25,['Submitted','Receipt','Credit'],'')
+     renderCctpDock(lastWalletData)
+     const watchReceipt=async()=>{for(let i=0;i<60&&directDeposits.has(tx);i++){
+      await new Promise(resolve=>setTimeout(resolve,3000))
+      if(Number(await request('eth_chainId'))!==chain.chainId)break
+      const receipt=await request('eth_getTransactionReceipt',[tx])
+      if(!receipt)continue
+      item.status=receipt.status==='0x1'?'Confirmed on Arbitrum · check wallet credit':'Deposit failed'
+      renderCctpDock(lastWalletData);return
+     }throw Error('Receipt unavailable')}
+     watchReceipt().catch(()=>{item.status='Check receipt on Arbiscan';renderCctpDock(lastWalletData)})
     }finally{writeBusy=false}
    },'modalError')
   }
@@ -3790,7 +3954,7 @@ function depositDialog(){
  async function reloadFunds(){
   if(!account||isDemo)return
   try{const {balance}=await funds();if(box.isConnected)show(Math.min(Number(balance),Number.MAX_SAFE_INTEGER))}
-  catch(e){set('modalError',e.message)}
+  catch(e){if(box.isConnected)set('modalError',e.message)}
  }
  chainSel.onchange=reloadFunds
  if(isDemo)return show(demoFunds)
@@ -3798,9 +3962,9 @@ function depositDialog(){
  const bindConnect=(btn,prov,name)=>{
   btn.onclick=()=>action(btn,async()=>{
    provider=prov||window.keplr?.ethereum||window.ethereum
-   if(!provider?.request)throw Error('Nainstalujte Keplr, MetaMask nebo Rabby peněženku.')
+   if(!provider?.request)throw Error('Install Keplr, MetaMask or Rabby.')
    account=(await request('eth_requestAccounts'))[0]?.toLowerCase()
-   if(!new RegExp('^'+address+'$').test(account))throw Error('Připojte EVM účet.')
+   if(!new RegExp('^'+address+'$').test(account))throw Error('Connect an EVM account.')
    connectedEvm={provider,account,name:name||'EVM'}
    const {balance}=await funds()
    if(box.isConnected)show(Math.min(Number(balance),Number.MAX_SAFE_INTEGER))
@@ -3814,12 +3978,12 @@ function depositDialog(){
 }
 function bindAmount(form,op,limit){
  const f=form.elements,input=f.amount_usdc,slider=$('percent')
- const maximum=()=>limit?limit():Math.max(0,Math.round((f.direction?.value==='unstake'?wallet.staked_usdc:wallet.usdc_balance)*1e6)-(op==='send'?1000:0))
+ const maximum=()=>limit?limit():Math.max(0,Math.round((f.direction?.value==='unstake'?wallet.staked_usdc:wallet.usdc_balance)*1e6)-(op==='send'?Math.max(100,Math.round((wallet.min_fee_usdc||0.001)*1e6)):0))
  function sync(){
  const max=maximum()
  let value=0
  try{value=toMicro(input.value)}catch{}
- set('available','Available '+cash(max/1e6))
+ if(form.previewStake)form.previewStake(value,max);else html('available','Available '+money(max/1e6))
  slider.value=max?Math.min(100,Math.round(100*value/max)):0
  slider.disabled=!max
  for(const b of form.querySelectorAll('[data-pct]')){
@@ -3839,34 +4003,55 @@ function bindAmount(form,op,limit){
  sync()
 }
 function operation(op,preselectValId){
- if(writeBusy)return toast('Waiting for previous operation to finish.')
- const title={send:'Send USDC',stake:'Stake USDC',bridge:'Bridge'}[op]
- panel(title,'<form id="operation" autocomplete="off" class="stack"></form><div class="notice error" role="alert" id="formError"></div>')
+
+ const title={send:'Send USDC',stake:'Staking',bridge:'Bridge'}[op]
+ const markup='<form id="operation" autocomplete="off" class="stack"></form><div class="notice error" role="alert" id="formError"></div>'
+ if(op==='stake'&&route==='wallet')panel(title,'<div id="stakePopup" class="stack"><div>'+markup+'</div></div>')
+ else if(route==='wallet')walletPopup(title,markup,op==='bridge')
+ else workflow(title,markup)
  const form=$('operation')
  const sendFeeMicro=Math.max(100,Math.round((wallet.min_fee_usdc||0.001)*1e6))
- if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Recipient Address','required pattern="0zk[a-zA-Z0-9]+" placeholder="0zk…"')}${field('memo','Encrypted Memo (optional)','maxlength="120" placeholder="Note for recipient"')}<div class="between"><small>Validator Fee</small><b>${num(sendFeeMicro/1e6,4)} USDC</b></div><button class="primary">Review Transfer</button>`
- const vals=wallet.validators?.length?wallet.validators:[{id:'local-validator',name:'LeanChain-L3-Node',commission_pct:10,epoch_chance_pct:100,total_stake_usdc:wallet.staked_usdc||0,real_apy_pct:wallet.apy_est_pct||0}]
+ if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Recipient Address','required pattern="0zk1[a-fA-F0-9]{48}" title="0zk1 followed by 48 hexadecimal characters" placeholder="0zk…"')}${field('memo','Encrypted Memo (optional)','maxlength="120" placeholder="Note for recipient"')}<div class="between"><small>Validator Fee</small><b>${coin}${num(sendFeeMicro/1e6,4)} USDC</b></div><button class="primary">Review Transfer</button>`
+ const vals=wallet.validators?.length?[...wallet.validators]:[{id:'local-validator',name:'LeanChain-L3-Node',commission_pct:10,epoch_chance_pct:100,total_stake_usdc:wallet.staked_usdc||0,real_apy_pct:wallet.apy_est_pct||0}]
  if(op==='stake'){
- const valOpts=vals.map(v=>`<option value="${esc(v.id)}" ${v.id===preselectValId?'selected':''}>${esc(v.name)} · ${num(v.commission_pct,1)}% comm · ${num(v.epoch_chance_pct,1)}% power · ${cash(v.total_stake_usdc)}</option>`).join('')
- const initVal=vals.find(v=>v.id===preselectValId)||vals[0]
- form.innerHTML=`<div class="between"><span>Delegated USDC PoS</span><b class="tag ok" id="valApy">${num(initVal.real_apy_pct,2)}% APY</b></div>
- <label>Validator<select name="validator_id" id="valSel">${valOpts}</select></label>
- <div class="switch"><button type="button" data-side="stake" aria-pressed="true">Delegate</button><button type="button" data-side="unstake" aria-pressed="false">Unbond</button></div><input name="direction" type="hidden" value="stake">
- ${amountField()}<small id="stakeNote">Unbonding: 10 epochs (~10s) · Min validator self-bond: 1.00 USDC · Rewards come strictly from real TX fees.</small><button class="primary" id="stakeGo">Delegate USDC</button>`
- $('valSel').onchange=()=>{
-  const cur=vals.find(v=>v.id===$('valSel').value)||vals[0]
-  set('valApy',num(cur.real_apy_pct,2)+'% APY')
-  form.updateFunds()
- }
- for(const b of form.querySelectorAll('[data-side]'))b.onclick=()=>{
- const side=b.dataset.side
- if(form.elements.direction.value===side)return
+ const positions=()=>wallet.delegations??{'local-validator':wallet.staked_usdc}
+ const bonded=id=>Math.max(0,Math.round(Number(positions()[id]||0)*1e6))
+ const allPositions=Object.keys(positions()).filter(id=>bonded(id)>0)
+ for(const id of allPositions)if(!vals.some(v=>v.id===id))vals.push({id,name:id,existingOnly:true})
+ form.innerHTML=`<div class="stakeModes" role="group" aria-label="Staking action">
+ <button type="button" data-side="stake" aria-pressed="true">Stake</button>
+ <button type="button" data-side="unstake" aria-pressed="false" ${allPositions.length?'':'disabled'}>Unstake</button></div>
+ <input name="direction" type="hidden" value="stake">
+ <label><span id="valLabel">Stake with</span><select name="validator_id" id="valSel"></select><small id="valInfo"></small></label>
+ ${amountField()}
+ <div id="stakePreview" aria-live="polite"></div>
+ <button class="primary" id="stakeGo">Review stake</button>`
+ const picker=$('valSel')
+ const unstaking=()=>form.elements.direction.value==='unstake'
+ function chooseSide(side){
+ const out=side==='unstake',selected=picker.value||preselectValId
  form.elements.direction.value=side
- for(const option of form.querySelectorAll('[data-side]'))option.setAttribute('aria-pressed',String(option===b))
- set('stakeGo',side==='stake'?'Delegate USDC':'Unbond Stake')
- set('stakeNote',side==='stake'?'Unbonding: 10 epochs (~10s) · Min validator self-bond: 1.00 USDC · Rewards come strictly from real TX fees.':'Unbonded USDC returns to your available balance after 10 epochs.')
- form.elements.amount_usdc.value='';form.updateFunds()
+ for(const option of form.querySelectorAll('[data-side]'))option.setAttribute('aria-pressed',String(option.dataset.side===side))
+ const options=vals.filter(v=>out?bonded(v.id)>0:!v.existingOnly)
+ picker.replaceChildren(...options.map(v=>new Option(v.name,v.id,false,v.id===selected)))
+ set('valLabel',out?'Unstake from':'Stake with')
+ set('stakeGo',out?'Review unstaking':'Review stake')
+ form.elements.amount_usdc.value=''
+ form.updateFunds?.()
  }
+ form.previewStake=(value,max)=>{
+ const out=unstaking(),v=vals.find(v=>v.id===picker.value)
+ const staked=bonded(picker.value),liquid=Math.round(wallet.usdc_balance*1e6)
+ const change=value<=max?(out?-value:value):0
+ html('available',(out?'Staked here ':'Wallet ')+money(max/1e6))
+ html('valInfo',out?'Funds return to your available wallet balance.':`<span>${num(v?.commission_pct,1)}% commission</span><span>${num(v?.real_apy_pct,2)}% est. APY</span>`)
+ $('stakeGo').disabled=!v||!value||value>max
+ html('stakePreview',`<div class="between"><span>Wallet${change?' after':''}</span><strong>${money((liquid-change)/1e6)}</strong></div>
+ <div class="between"><span>Staked here${change?' after':''}</span><strong>${money((staked+change)/1e6)}</strong></div>`)
+ }
+ picker.onchange=()=>{form.elements.amount_usdc.value='';form.updateFunds()}
+ for(const b of form.querySelectorAll('[data-side]'))b.onclick=()=>{if(b.dataset.side!==form.elements.direction.value)chooseSide(b.dataset.side)}
+ chooseSide('stake')
  }
  if(op==='bridge'){
  const chainOpts=Object.values(BRIDGE_CHAINS).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')
@@ -3874,12 +4059,12 @@ function operation(op,preselectValId){
  <label>Destination Chain<select name="dest_chain">${chainOpts}</select></label>
  ${amountField()}${field('recipient','Recipient (0x…)',`placeholder="0x…" pattern="${address}" value="${esc(connectedEvm.account||walletSession?.evm||'')}" required`)}
  <button class="primary">Withdraw USDC</button>`
- $('depositTab').onclick=depositDialog
+ chainPicker(form.elements.dest_chain);$('depositTab').onclick=depositDialog
  }
  const stakeLimit=op==='stake'?()=>{
   if(form.elements.direction.value==='unstake'){
    const vid=form.elements.validator_id?.value||'local-validator'
-   const d=(wallet.delegations&&wallet.delegations[vid]!=null)?wallet.delegations[vid]:(vid==='local-validator'?wallet.staked_usdc:0)
+   const d=wallet.delegations?.[vid]??(!wallet.delegations&&vid==='local-validator'?wallet.staked_usdc:0)
    return Math.max(0,Math.round(d*1e6))
   }
   return Math.max(0,Math.round(wallet.usdc_balance*1e6))
@@ -3893,18 +4078,20 @@ function operation(op,preselectValId){
  const data=Object.fromEntries(new FormData(form)),micro=toMicro(data.amount_usdc),amount=micro/1e6
  const kind=data.direction||op,fee=op==='send'?sendFeeMicro:0
  const selVal=vals.find(v=>v.id===data.validator_id)||vals[0]
- const allowed=kind==='unstake'?((wallet.delegations&&wallet.delegations[selVal.id]!=null)?wallet.delegations[selVal.id]:wallet.staked_usdc):wallet.usdc_balance
+ const allowed=kind==='unstake'?stakeLimit()/1e6:wallet.usdc_balance
  if(micro+fee>Math.round(allowed*1e6))throw Error('Insufficient balance for this operation.')
  const from=wallet.shielded_address
- const payload={amount_usdc:amount},rows=[['Amount',cash(amount)]]
+ const payload={amount_usdc:amount},rows=[['Amount',money(amount)]]
  let path='wallet/'+kind
  if(op==='send'){
  Object.assign(payload,{recipient:data.recipient,memo:data.memo})
- rows.push(['Recipient',esc(data.recipient)],['Memo',esc(data.memo||'—')],['Fee',num(fee/1e6,4)+' USDC'],['Total',cash((micro+fee)/1e6)])
+ rows.push(['Recipient',esc(data.recipient)],['Memo',esc(data.memo||'—')],['Fee',money(fee/1e6)],['Total',money((micro+fee)/1e6)])
  }
  if(op==='stake'){
  Object.assign(payload,{validator_id:selVal.id,validator_name:selVal.name})
- rows.push(['Validator',esc(selVal.name)],['Commission',num(selVal.commission_pct,2)+'%'],['Voting Power',num(selVal.epoch_chance_pct,2)+'%'],['Unbonding','10 epochs (~10s)'])
+ rows.push(['Validator',esc(selVal.name)])
+ if(kind==='stake')rows.push(['Commission',num(selVal.commission_pct,2)+'%'])
+ else rows.push(['Destination','Available wallet balance'])
  }
  if(op==='bridge'){
  if(/^0x0+$/.test(data.recipient))throw Error('Enter a valid non-zero recipient address.')
@@ -3914,23 +4101,29 @@ function operation(op,preselectValId){
  Object.assign(payload,{amount:micro,recipient:data.recipient,dest_chain:dc.id})
  rows.push(['Destination',esc(dc.name)],['Recipient',esc(data.recipient)],['Route',dc.direct?'Direct Arbitrum Escrow (~10s)':'Circle CCTP V2 (~20–30s)'])
  }
- confirmOp(({send:'Confirm Transfer',stake:'Confirm Delegation',unstake:'Confirm Unbond',bridge:'Confirm Withdrawal'})[kind],details(rows),async()=>{
+ confirmOp(({send:'Confirm Transfer',stake:'Confirm stake',unstake:'Confirm unstaking',bridge:'Confirm Withdrawal'})[kind],details(rows),async()=>{
  try{
  if(!wallet||wallet.shielded_address!==from)throw Error('Wallet state changed. Please retry.')
- const available=kind==='unstake'?((wallet.delegations&&wallet.delegations[selVal.id]!=null)?wallet.delegations[selVal.id]:wallet.staked_usdc):wallet.usdc_balance
+ const available=kind==='unstake'?stakeLimit()/1e6:wallet.usdc_balance
  if(micro+fee>Math.round(available*1e6))throw Error('Insufficient balance.')
+ const confirmation=$('confirm')
+ set('progress','Submitting…');set('confirm','Submitting…')
  const d=await api(path,payload)
  if(op==='bridge'){
   const dc=BRIDGE_CHAINS[data.dest_chain]||BRIDGE_CHAINS['arbitrum-sepolia']
-  showProgressModal('Bridge Withdrawal',`${cash(amount)} → ${dc.name}`,25,['1. L3 Queue','2. Circle CCTP','3. Delivered'],'<small class="muted">Queued for next Arbitrum Validium batch (~10s)</small>')
+  if(!confirmation.isConnected||!modal.open)return 'Withdrawal submitted.'
+  showProgress('Bridge Withdrawal',`${cash(amount)} → ${dc.name}`,25,['1. L3 Queue',dc.direct?'2. Arbitrum':'2. Circle CCTP','3. Delivered'],'<small class="muted">Queued for next Arbitrum Validium batch (~10s)</small>')
   return '__KEEP_MODAL__'
  }
  if(op==='send'){
-  showProgressModal('Private Transfer Sent',`${cash(amount)} → ${short(data.recipient)}`,100,['1. Encrypted','2. Confirmed','3. Delivered'],d.tx_id?`<a href="${esc(viewerLink(d.tx_id))}">Open in TX Viewer ↗</a>`:'')
+  if(!confirmation.isConnected||!modal.open)return 'Transfer submitted.'
+  showProgress('Private Transfer Sent',`${cash(amount)} → ${short(data.recipient)}`,100,['1. Reviewed','2. Submitted','3. Recorded'],d.tx_id?`<a href="${esc(viewerLink(d.tx_id))}">Open in TX Viewer ↗</a>`:'')
   return '__KEEP_MODAL__'
  }
+ if(form.isConnected)navigate()
  return 'Operation confirmed. '+(d.height!=null?'Block '+height(d.height):'')
  }catch(err){
+ set('progress','');set('confirm','Confirm')
  if(op==='bridge')throw Error(err.message+' Please verify History before retrying.')
  throw err
  }finally{refreshWallet()}
@@ -3942,9 +4135,9 @@ function operation(op,preselectValId){
 
 // Node Settings: User vs Node + Node Archetypes + 4 Modular Components (Arbitrum settlement optional!)
 const ARCHETYPES=[
- {id:'verifier_archive',label:'Verifier & Archive',badge:'No Arbitrum ETH',roles:{build_blocks:true,prove_batches:false,archive_data:true,light_rpc:true},tags:['Validator & Sequencer','Archive & Storage','Public Light RPC']},
- {id:'full_l3',label:'L3 Full Node',badge:'All Components',roles:{build_blocks:true,prove_batches:true,archive_data:true,light_rpc:true},tags:['Validator & Sequencer','Arbitrum L3 Relayer','Archive & Storage','Public Light RPC']},
- {id:'archive_rpc',label:'Archive & RPC',badge:'Storage Only',roles:{build_blocks:false,prove_batches:false,archive_data:true,light_rpc:true},tags:['Archive & Storage','Public Light RPC']},
+ {id:'verifier_archive',label:'Verifier & Archive',badge:'No Arbitrum ETH',roles:{build_blocks:true,prove_batches:false,archive_data:true,light_rpc:true},tags:['Validator & Sequencer','Archive & Proof of Storage','Public Light RPC']},
+ {id:'full_l3',label:'L3 Full Node',badge:'All Components',roles:{build_blocks:true,prove_batches:true,archive_data:true,light_rpc:true},tags:['Validator & Sequencer','Arbitrum L3 Settlement Relayer','Archive & Proof of Storage','Public Light RPC']},
+ {id:'archive_rpc',label:'Archive & RPC',badge:'Storage Only',roles:{build_blocks:false,prove_batches:false,archive_data:true,light_rpc:true},tags:['Archive & Proof of Storage','Public Light RPC']},
  {id:'custom',label:'Custom',badge:'Flexible',roles:null,tags:['Pick any combination of components below']}
 ]
 function matchArchetype(r){
@@ -3998,7 +4191,7 @@ function settings(){
  </div>
 
  <form id="liveForm" class="card stack" autocomplete="off">
-  <div class="between"><div><h2 style="margin:0">Validator & Network Settings</h2><small class="muted">Applied instantly with zero node restart.</small></div><span class="tag ok">No Restart</span></div>
+  <div class="between"><div><h2 style="margin:0">Live Settings</h2><small class="muted">Applied instantly with zero node restart.</small></div><span class="tag ok">No Restart</span></div>
   <div class="fields">
    ${field('node_name','Node Name','required maxlength="80"',c.node_name)}
    ${field('bootstrap_peer','Bootstrap Peer (P2P · Trustless 464B Sync)','placeholder="192.168.0.98:19001" maxlength="120"',(c.peers&&c.peers[0])||'')}
@@ -4006,7 +4199,7 @@ function settings(){
    ${field('min_fee_usdc','Minimum TX Fee (USDC)','type="number" min="0.0001" max="1" step="0.0001" required',pos.min_fee_usdc??0.001)}
   </div>
   <div class="notice error" id="liveError" role="alert"></div>
-  <div class="row"><button class="primary" type="submit">Save Live Settings</button></div>
+  <div class="row"><button class="primary" type="submit">Save Live Settings</button><a href="#validator/local-validator">Manage self-bond ↗</a></div>
  </form>
 
  <form id="setupForm" class="card stack" autocomplete="off">
@@ -4016,7 +4209,7 @@ function settings(){
   </div>
   <h3 style="margin:8px 0 0">Components</h3>
   <div class="stack tight">
-   ${available.map(r=>`<label class="choice"><input name="role" type="checkbox" value="${esc(r.id)}" ${curRoles[r.id]?'checked':''}><span><strong>${esc(r.label)}</strong><small>${esc(r.desc)}</small></span></label>`).join('')}
+   ${available.map(r=>`<label class="choice"><input name="role" type="checkbox" value="${esc(r.id)}" ${curRoles[r.id]?'checked':''}><span><strong>${esc(roleName(r))} · ${esc(rate(r))}</strong><small>${esc(r.desc)}</small></span></label>`).join('')}
   </div>
   <div id="arbSection" class="stack tight" ${curRoles.prove_batches?'':'hidden'}>
    <h3 style="margin:8px 0 0">Arbitrum Sepolia L3 Settlement</h3>
@@ -4125,34 +4318,91 @@ async function pageTick(){
  if(route==='explorer/txs')drawTransactions(d.txs);else if(route==='explorer/settlements')drawSettlements(d);else drawValidators(d)
  }catch(e){if(g===generation)set('dataIssue',e.message)}
 }
+function workflow(title,body){
+ $('work').innerHTML=`<section class="card stack"><div class="between"><h2>${esc(title)}</h2><span>${chain('LeanChain')}LeanChain</span></div>${body}<div class="notice error" id="flowError"></div><div class="stack" id="progress" role="status"></div></section>`
+}
+function openWalletPopup(op){
+ if(!wallet||modal.open)return
+ if(writeBusy)return toast('Waiting for the previous operation.')
+ if(op==='receive')return receiveFunds()
+ if(op==='bridge')return depositDialog()
+ if(op==='send')return operation('send')
+ operation('stake')
+
+}
+function stakeSummary(container,w){
+ const g=generation
+ const rows=Object.entries(w.delegations||{}).filter(([,n])=>n>0).map(([id,n])=>`<a class="between" href="#validator/${encodeURIComponent(id)}">${esc(w.validators?.find(v=>v.id===id)?.name||id)}<strong>${money(n)}</strong></a>`)
+ container.insertAdjacentHTML('beforeend',`<section class="stack profile">${route==='wallet'?'':'<h3>Active delegations</h3>'+(rows.join('')||'No active delegations')}<div class="between"><span>Rewards</span><strong>${money(w.pending_rewards_usdc)}</strong><button id="collect" ${w.pending_rewards_usdc>0?'':'disabled'}>Claim</button></div></section>`)
+ $('collect').onclick=e=>action(e.currentTarget,async()=>{
+ if(writeBusy)return
+ writeBusy=true
+ try{
+ const result=await api('wallet/claim',{})
+ if(g!==generation)return
+ if(route==='wallet'){
+ if(container.isConnected)modal.close()
+ await refreshWallet()
+ }else navigate()
+ toast('Claimed '+cash(result.claimed))
+ }finally{writeBusy=false}
+ },route==='wallet'?'modalError':'flowError')
+}
+async function walletFlow(op,vid){
+ const g=generation
+ if(!vid)view.innerHTML='<div class="stack flow"><a href="#wallet">← Wallet</a><div id="work">Loading account…</div></div>'
+ try{
+ const w=await api('wallet')
+ if(g!==generation)return
+ wallet=w;renderCctpDock(w)
+ if(op==='security')return securityPage()
+ if(op==='history'){
+ const t=w.history[Number(route.split('/')[2])]
+ if(!t)throw Error('History entry unavailable.')
+ return workflow(kinds[t.kind]||'Activity',details([['Amount',money(t.amount_usdc)],['Time',esc(t.time)],['Destination',esc(t.target)],['Status',esc(activityText(t.status))],['Block',height(t.height)]]))
+ }
+ if(vid&&!w.validators?.some(v=>v.id===vid))throw Error('This validator is unavailable for delegation.')
+ operation(op,vid)
+ if(op==='stake')stakeSummary($('work'),w)
+ }catch(e){if(g===generation)set('work',e.message)}
+}
 const pages={node:['Node',validator],validator:['Node',validator],explorer:['Explorer',()=>blockPage(false)],'explorer/blocks':['Explorer',()=>blockPage(true)],'explorer/txs':['Explorer',transactions],'explorer/nodes':['Explorer',nodes],'explorer/settlements':['Explorer',settlements],wallet:['Wallet',walletPage],settings:['Settings',settings]}
 function navigate(){
  generation++
+ set('alert','')
+ document.body.append($('cctpDock'))
  if(modal.open)modal.close()
  wallet=null;paused=false;blocks=[];dripQueue=[];lastHead=-1;feedIssue=''
  const rawReq=location.hash.slice(1)||'node'
- const requested=rawReq==='validator'?'node':rawReq
- const tx=requested.match(/^explorer\/tx\/([^/]+)$/)
- route=tx?requested:Object.hasOwn(pages,requested)?requested:'node'
+ const popupLink=rawReq.match(/^wallet\/(stake|send|receive|bridge)$/)
+ if(popupLink)history.replaceState(null,'','#wallet')
+ const requested=popupLink?'wallet':rawReq==='setup'?'settings':rawReq.replace(/^explorer\/tx\//,'tx/')
+ const detail=requested.match(/^(block|validator|tx)\/([^/]+)$/)
+ const sub=requested.match(/^wallet\/(security(?:\/add)?|history\/\d+)$/)
+ route=detail||sub||Object.hasOwn(pages,requested)?requested:'node'
  document.body.classList.toggle('wallet',route==='wallet')
- const explorer=route.startsWith('explorer'),key=tx?'explorer/txs':route
+ const explorer=route.startsWith('explorer')||!!detail,key=detail?({block:'explorer/blocks',validator:'explorer/nodes',tx:'explorer/txs'})[detail[1]]:sub?'wallet':route
  const isUserMode=setup?.configured&&(setup?.config?.profile==='light'||setup?.config?.profile==='user')
  if($('navNode'))$('navNode').hidden=Boolean(isUserMode)
- if($('navSettings'))$('navSettings').hidden=!(route==='node'||route==='settings')
+ if($('navSettings'))$('navSettings').hidden=route!=='node'||!!isUserMode
  if(isUserMode&&route==='node'){location.hash='#wallet';return}
  const [title,render]=pages[key]
  set('title',title);set('subtitle',route==='wallet'?'Private USDC · Black-Box':route==='settings'?'Node Roles, PoS Economics & L3 Settlement':'')
  document.title=title+' · LeanChain'
  $('tabs').hidden=!explorer
  for(const a of document.querySelectorAll('nav a,.actions a,.tabs a')){
- const active=a.hash==='#'+(a.closest('.tabs')?key:route.split('/')[0])
+ const active=a.hash==='#'+(a.closest('.tabs')?key:key.split('/')[0])
  if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')
  }
- if(tx){
- try{viewer(decodeURIComponent(tx[1]))}catch{view.textContent='Invalid transaction ID.'}
- }else render()
+ if(detail){
+ try{const id=decodeURIComponent(detail[2]);if(detail[1]==='tx')viewer(id);else profile(detail[1],id)}catch{view.textContent='Invalid identifier.'}
+ }else if(sub)walletFlow(route.split('/')[1])
+ else render()
  if(['explorer/txs','explorer/settlements','explorer/nodes'].includes(route))view.insertAdjacentHTML('afterbegin','<div class="notice error" id="dataIssue"></div>')
- updateStatus();pageTick();window.scrollTo(0,0)
+ updateStatus()
+ const current=generation
+ pageTick().then(()=>{if(popupLink&&current===generation)openWalletPopup(popupLink[1])})
+ window.scrollTo(0,0)
 }
 function poll(ms,task){
  let running=false
@@ -4164,8 +4414,9 @@ async function loadSetup(){
  try{
  setup=await api('setup/status')
  if(route==='settings')settings()
- else if(!setup.configured)location.hash='#settings'
- }catch(e){if(route==='settings')view.textContent='Konfigurace není dostupná. Zkouším obnovit spojení.'}
+ else if(!setup.configured)location.hash='#setup'
+ else if(['light','user'].includes(setup.config?.profile)){ $('navNode').hidden=true;if(route==='node')location.hash='#wallet'}
+ }catch(e){if(route==='settings')view.textContent='Configuration unavailable. Reconnecting…'}
 }
 
 
@@ -4177,13 +4428,13 @@ function sandbox(){
  const w={shielded_address:'0zk1'+'ab34'.repeat(12),viewing_key:'vk_ukazka',usdc_balance:150,staked_usdc:10,pending_rewards_usdc:2.1472,apy_est_pct:8.4,rollup_address:ROLLUP,history:[]}
  const txs=[],queue=[]
  function record(kind,amount_usdc,target,h,memo=''){
- const i=txs.length+1,tx_id=hex(i),time=new Date().toLocaleTimeString('cs-CZ'),status=kind==='withdraw_hook'?'Ve frontě':'Potvrzeno'
+ const i=txs.length+1,tx_id=hex(i),time=new Date().toLocaleTimeString('en-US'),status=kind==='withdraw_hook'?'Queued':'Confirmed'
  txs.unshift({tx_id,height:h,time,timestamp:Math.floor(Date.now()/1000),commitment:hex(i+300),nullifier:hex(i+500),fee_usdc:.001,ciphertext_hex:hex(i+700),ciphertext_bytes:32,proof_type:'Ed25519 + X25519 Black-Box'})
  w.history.unshift({kind,amount_usdc,target,height:h,tx_id,time,status,memo,commitment:txs[0].commitment,nullifier:txs[0].nullifier})
  return tx_id
  }
  record('stake',10,'Bond',1842400)
- record('send',4.2,'0zk1'+'de24'.repeat(12),1842520,'Ukázková platba')
+ record('send',4.2,'0zk1'+'de24'.repeat(12),1842520,'Sample payment')
  return async function(path,body){
  const h=1842760+Math.floor(performance.now()/config.block_time_ms),settled=h-h%config.l3.settle_every_blocks
  const earnings=ids.map((id,i)=>({id,label:roleName({id}),active:config.roles[id],rate:roles[id][2],earned_usdc:config.roles[id]?[22.0024,11.0012,11.0012,.77,0][i]:0}))
@@ -4193,34 +4444,42 @@ function sandbox(){
  if(path==='setup/generate-keys')return {validator_seed:'0'.repeat(64),evm_private_key:'0x'+'0'.repeat(64),evm_address:'0x'+'0'.repeat(40)}
  if(path==='setup/apply'){configured=true;config={...body,validator_seed:'',l3:{...body.l3,signer_key:'',signer_key_set:true}};return {configured,config}}
  if(path==='release/check')return {tag:'v2.0.0'}
- if(path==='status')return {setup:base,node:{ok:true,HEIGHT:h,EPOCH:Math.floor(h/config.epoch_blocks),FINALIZED:h-h%config.epoch_blocks,BLOCK_TIME_MS:config.block_time_ms,DISK_MB:785+Math.floor(h%200/20),VERSION:'v2.1.0-l3'},sys:{cpu_pct:Math.round(22+7*Math.sin(h/30)),cpu_cores:4,total_ram_mb:8192,ram_mb:2048+Math.round(20*Math.sin(h/17))},release:{tag:'v2.0.0',available:true},validator_stats:{fees_earned_usdc:total,est_24h_usdc:total*86400000/(h*config.block_time_ms),earnings_by_role:earnings,arb_escrow_usdc:10820,txs_processed:55006,arb_settled_height:settled},events:['[12:01:14] Dávka odeslána na Arbitrum Sepolia','[12:01:04] Kontrolní bod BFT potvrzen','[12:00:54] Uzel spuštěn v režimu PoA']}
+ if(path==='status')return {setup:base,node:{ok:true,HEIGHT:h,EPOCH:Math.floor(h/config.epoch_blocks),FINALIZED:h-h%config.epoch_blocks,BLOCK_TIME_MS:config.block_time_ms,DISK_MB:785+Math.floor(h%200/20),VERSION:'v2.1.0-l3'},sys:{cpu_pct:Math.round(22+7*Math.sin(h/30)),cpu_cores:4,total_ram_mb:8192,ram_mb:2048+Math.round(20*Math.sin(h/17))},release:{tag:'v2.0.0',available:true},validator_stats:{fees_earned_usdc:total,est_24h_usdc:total*86400000/(h*config.block_time_ms),earnings_by_role:earnings,arb_escrow_usdc:10820,txs_processed:55006,arb_settled_height:settled},events:['[12:01:14] Batch sent to Arbitrum Sepolia','[12:01:04] BFT checkpoint confirmed','[12:00:54] Node started']}
  if(path.startsWith('headers'))return {headers:Array.from({length:25},(_,i)=>({height:h-i,txs:((h-i)*29)%17,finalized:h-i<=h-h%config.epoch_blocks,stateRoot:hex(h-i),timestamp:Math.floor((Date.now()-i*config.block_time_ms)/1000)}))}
  if(path==='mempool')return {pending_txs:0,queued_hooks:queue,block_time_ms:config.block_time_ms,l3_settlement:{enabled:config.l3.enabled,onchain_height:settled,blocks_until_settle:config.l3.settle_every_blocks-h+settled,settle_every_blocks:config.l3.settle_every_blocks}}
- if(path==='wallet')return structuredClone(w)
+ if(path.startsWith('block?')){
+ const height=Number(path.split('=')[1])
+ return {block:{height,epoch:Math.floor(height/config.epoch_blocks),blockTimeMs:config.block_time_ms,finalized:height<=settled,proposer:'local-validator',timestamp:Date.now(),stateRoot:hex(height),commitmentRoot:hex(height+1),nullifierRoot:hex(height+2),transactions:txs.filter(t=>t.height===height),txs:txs.filter(t=>t.height===height).length}}
+ }
+ const validators=[{id:'local-validator',name:'Demo validator',total_stake_usdc:10,commission_pct:10,real_apy_pct:8.4,epoch_chance_pct:100}]
+ if(path==='settlements')return {onchain_height:settled,escrow_usdc:10820,local_height:h,settle_every_blocks:config.l3.settle_every_blocks,settlements:[{l3_height:settled,state_root:hex(settled),commitment_root:hex(settled+1)}]}
+ if(path==='validators')return {validators}
+ if(path==='wallet')return structuredClone({...w,validators,delegations:{'local-validator':w.staked_usdc}})
  if(path.startsWith('txs?'))return {txs:txs.slice(0,25)}
  if(path.startsWith('tx?')){
  const id=decodeURIComponent(path.split('=')[1]),tx=txs.find(x=>[x.tx_id,x.nullifier,x.commitment].includes(id))
- if(!tx)throw Error('Transakce nenalezena.')
+ if(!tx)throw Error('Transaction unavailable.')
  return {tx}
  }
+ if(path.startsWith('wallet/accounts/'))throw Error('Account management requires a running server.')
  if(path==='wallet/tx-viewing-key'||path==='tx/decrypt'){
  const t=w.history.find(x=>x.tx_id===body.tx_id)
- if(!t)throw Error('Transakce nenalezena.')
+ if(!t)throw Error('Transaction unavailable.')
  const key='txvk_demo_'+t.tx_id
  if(path==='wallet/tx-viewing-key')return {tx_id:t.tx_id,scope:'single_tx_only',tx_viewing_key:key}
- if(![key,w.viewing_key].includes(body.viewing_key))throw Error('Klíč pro tuto transakci neplatí.')
+ if(![key,w.viewing_key].includes(body.viewing_key))throw Error('Invalid viewing key.')
  return {tx_id:t.tx_id,decrypted:{...t,sender_shielded:w.shielded_address,recipient:t.target}}
  }
  const amt=body.amount_usdc||body.amount/1e6
  if(path==='wallet/claim'){
  const claimed=w.pending_rewards_usdc;w.usdc_balance+=claimed;w.pending_rewards_usdc=0
- w.history.unshift({time:new Date().toLocaleTimeString('cs-CZ'),kind:'claim',amount_usdc:claimed,status:'Připsáno',height:h,target:'Odměny'})
+ w.history.unshift({time:new Date().toLocaleTimeString('en-US'),kind:'claim',amount_usdc:claimed,status:'Credited',height:h,target:'Rewards'})
  return {claimed}
  }
  if(path==='wallet/stake')w.staked_usdc+=amt
  if(path==='wallet/unstake'){w.staked_usdc-=amt;w.usdc_balance+=amt}
  else w.usdc_balance-=amt+(path==='wallet/send'?.001:0)
- if(path==='l3/withdraw-hook')queue.unshift({time:new Date().toLocaleTimeString('cs-CZ'),target:body.target_contract,recipient:body.recipient,amount_usdc:amt,height:h,nullifier:hex(h)})
+ if(path==='l3/withdraw-hook')queue.unshift({time:new Date().toLocaleTimeString('en-US'),target:body.target_contract,recipient:body.recipient,amount_usdc:amt,height:h,nullifier:hex(h)})
  return {height:h,tx_id:record(path==='l3/withdraw-hook'?'withdraw_hook':path.split('/')[1],amt,body.recipient||'Bond',h,body.memo)}
  }
 }
@@ -4228,8 +4487,9 @@ document.addEventListener('visibilitychange',()=>{
  if(!document.hidden)return
  document.querySelectorAll('[data-reveal]').forEach(b=>{
  const input=$(b.dataset.reveal)
- if(input){input.type='password';b.textContent='Zobrazit'}
+ if(input){input.type='password';b.textContent='Show'}
  })
+ $('seedWords')?.replaceChildren()
  if($('lock'))$('lock').click()
 })
 const demo=isDemo?sandbox():null
@@ -4242,7 +4502,7 @@ poll(500,statusTick)
 poll(200,headersTick)
 poll(500,async()=>{if(route==='explorer/mempool')await pageTick()})
 poll(3500,async()=>{if(['wallet','explorer/txs','explorer/settlements','explorer/nodes'].includes(route))await pageTick()})
-poll(4500,async()=>{if(route!=='wallet'&&!isDemo){try{const w=await api('wallet');renderCctpDock(w)}catch{}}})
+poll(4500,async()=>{if(route!=='wallet'){const g=generation;try{const w=await api('wallet');if(g!==generation)return;if(wallet&&wallet.shielded_address!==w.shielded_address){navigate();return}renderCctpDock(w)}catch{}}})
 setInterval(drip,50)
 </script>
 </body>
