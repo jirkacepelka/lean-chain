@@ -598,6 +598,14 @@ body>.cctpDock{animation:arrive .24s ease}
 .wallet dialog .receive{grid-template-columns:minmax(0,1fr);text-align:center;gap:20px}
 .wallet dialog .receive code{white-space:normal;overflow-wrap:anywhere;line-height:1.55}
 .wallet dialog :is(.stack,form,label,select,.funds){min-width:0;max-width:100%}
+.toggleRow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 14px;border-radius:12px;background:var(--bg);font-size:13px;cursor:pointer;user-select:none}
+.toggleSwitch{position:relative;display:inline-block;width:40px;height:23px;flex:none}
+.toggleSwitch input{position:absolute;opacity:0;width:0;height:0}
+.toggleTrack{position:absolute;inset:0;border-radius:999px;background:var(--line);transition:background .18s ease}
+.toggleTrack:after{content:"";position:absolute;left:3px;top:3px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .18s ease}
+.toggleSwitch input:checked+.toggleTrack{background:var(--jade)}
+.toggleSwitch input:checked+.toggleTrack:after{transform:translateX(17px)}
+.toggleSwitch input:focus-visible+.toggleTrack{box-shadow:0 0 0 2px var(--jade)}
 .wallet dialog :is(#operation,#depositForm,.receive) button.primary,.wallet dialog #done{border-radius:13px}
 .wallet dialog #inlineDock:empty,.wallet dialog #inlineDock:has(.cctpDock[hidden]){display:none}
 .wallet dialog #inlineDock .cctpCard{box-shadow:none;background:var(--bg)}
@@ -4481,7 +4489,7 @@ function operation(op,preselectValId){
  else workflow(title,markup)
  const form=$('operation')
  const sendFeeMicro=Math.max(100,Math.round((wallet.min_fee_usdc||0.001)*1e6))
- if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Recipient (0zk Address or @name)','required pattern="(0zk1[a-fA-F0-9]{16,96}|@[a-zA-Z0-9_]{3,24})" title="Enter a 0zk1… address or @name (e.g. @jirka)" placeholder="0zk1… or @name (Stealth)"')}<small id="lnsResolveHint" class="muted" hidden></small>${field('memo','Encrypted Memo (optional)','maxlength="120" placeholder="Note for recipient"')}<label style="display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:11px;background:var(--bg);font-size:13px;cursor:pointer"><input type="checkbox" name="hide_sender"><span><strong>Anonymous Sender</strong><small class="muted" style="display:block">Hide my address from the recipient even if they decrypt this TX in Explorer.</small></span></label><div class="between"><small>Validator Fee</small><b>${coin}${num(sendFeeMicro/1e6,4)} USDC</b></div><button class="primary">Review Transfer</button>`
+ if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Recipient (0zk Address or @name)','required pattern="(0zk1[a-fA-F0-9]{16,96}|@[a-zA-Z0-9_]{3,24})" title="Enter a 0zk1… address or @name (e.g. @jirka)" placeholder="0zk1… or @name (Stealth)"')}<small id="lnsResolveHint" class="muted" hidden></small>${field('memo','Encrypted Memo (optional)','maxlength="120" placeholder="Note for recipient"')}<label class="toggleRow"><span><strong>Anonymous Sender</strong><small class="muted" style="display:block;margin-top:2px">Hide my address from recipient even if decrypted in Explorer.</small></span><span class="toggleSwitch"><input type="checkbox" name="hide_sender" role="switch"><span class="toggleTrack"></span></span></label><div class="between"><small>Validator Fee</small><b>${coin}${num(sendFeeMicro/1e6,4)} USDC</b></div><button class="primary">Review Transfer</button>`
  const vals=wallet.validators?.length?[...wallet.validators]:[{id:'local-validator',name:'LeanChain-L3-Node',commission_pct:10,epoch_chance_pct:100,total_stake_usdc:wallet.staked_usdc||0,real_apy_pct:wallet.apy_est_pct||0}]
  if(op==='stake'){
  const positions=()=>wallet.delegations??{'local-validator':wallet.staked_usdc}
