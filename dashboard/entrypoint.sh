@@ -100,44 +100,112 @@ PYEOF
     TRIGGER_FILE="$DATA_DIR/upgrade_trigger.json"
     if [ -f "$TRIGGER_FILE" ]; then
       python3 - "$TRIGGER_FILE" "$DATA_DIR" <<'PYEOF'
-import hashlib, json, os, shutil, stat, sys, urllib.request
+import hashlib, json, os, re, shutil, stat, subprocess, sys, tarfile, time, urllib.request
 tf, data_dir = sys.argv[1], sys.argv[2]
 meta = json.load(open(tf))
-ver = meta.get("version", "v2.1.0")
-url = (meta.get("download_url") or "").strip()
-expected_sha = (meta.get("sha256") or "").strip().lower()
-if url:
+ver = str(meta.get("version") or "").strip()
+if not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)?", ver):
+    raise SystemExit(f"[upgrader] Rejected invalid version string: {ver!r}")
+url = str(meta.get("download_url") or "").strip()
+expected_sha = str(meta.get("sha256") or "").strip().lower()
+allowed_prefix = os.environ.get(
+    "LEANCHAIN_ALLOWED_RELEASE_PREFIX",
+    "https://github.com/jirkacepelka/lean-chain/releases/download/",
+)
+if url and not url.startswith(allowed_prefix):
+    raise SystemExit(f"[upgrader] Rejected untrusted download_url outside {allowed_prefix}: {url}")
+
+def fetch_to(src_url, dst_path, timeout=60):
+    req = urllib.request.Request(src_url, headers={"User-Agent": "LeanChain-Upgrader/2.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r, open(dst_path, "wb") as out:
+        shutil.copyfileobj(r, out)
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+def safe_extract_tar(tar_path, stage_dir):
+    stage_real = os.path.realpath(stage_dir)
+    with tarfile.open(tar_path, "r:gz") as tf_arc:
+        for member in tf_arc.getmembers():
+            if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+                raise SystemExit(f"[upgrader] Rejected unsafe tar member type: {member.name}")
+            if os.path.isabs(member.name) or ".." in member.name.replace("\\", "/").split("/"):
+                raise SystemExit(f"[upgrader] Rejected path traversal in tar: {member.name}")
+            target = os.path.realpath(os.path.join(stage_real, member.name))
+            if target != stage_real and not target.startswith(stage_real + os.sep):
+                raise SystemExit(f"[upgrader] Rejected out-of-tree tar member: {member.name}")
+        tf_arc.extractall(stage_real)
+
+checksums = {}
+if url and "leanchain-linux-amd64" in url:
     dst_dir = os.path.join(data_dir, "upgrades", ver)
     os.makedirs(dst_dir, exist_ok=True)
+    sums_url = url.replace("leanchain-linux-amd64", "SHA256SUMS.txt")
+    sums_path = os.path.join(dst_dir, "SHA256SUMS.txt")
+    try:
+        fetch_to(sums_url, sums_path, timeout=30)
+        pubkey_path = os.environ.get("LEANCHAIN_RELEASE_PUBKEY", "").strip()
+        if pubkey_path:
+            sig_path = os.path.join(dst_dir, "SHA256SUMS.txt.sig")
+            fetch_to(sums_url + ".sig", sig_path, timeout=30)
+            res = subprocess.run(
+                ["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", pubkey_path, "-rawin", "-in", sums_path, "-sigfile", sig_path],
+                capture_output=True, text=True,
+            )
+            if res.returncode != 0:
+                raise SystemExit(f"[upgrader] Ed25519 release signature verification FAILED: {res.stderr}")
+            print(f"[upgrader] Verified Ed25519 signature for {ver}", flush=True)
+        for line in open(sums_path, "r", encoding="utf-8", errors="ignore"):
+            parts = line.strip().split()
+            if len(parts) >= 2 and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+                checksums[os.path.basename(parts[-1].lstrip("*"))] = parts[0].lower()
+    except SystemExit:
+        raise
+    except Exception as ex:
+        print(f"[upgrader] Warning: SHA256SUMS.txt fetch failed: {ex}", flush=True)
+
     tmp_bin = os.path.join(dst_dir, "leanchain.tmp")
     final_bin = os.path.join(dst_dir, "leanchain")
-    req = urllib.request.Request(url, headers={"User-Agent": "LeanChain-Upgrader/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as r, open(tmp_bin, "wb") as out:
-        shutil.copyfileobj(r, out)
-    if expected_sha:
-        h = hashlib.sha256(open(tmp_bin, "rb").read()).hexdigest().lower()
-        if h != expected_sha:
-            raise SystemExit(f"SHA256 mismatch: expected {expected_sha}, got {h}")
+    fetch_to(url, tmp_bin, timeout=60)
+    bin_sha = sha256_file(tmp_bin)
+    req_bin_sha = expected_sha or checksums.get("leanchain-linux-amd64", "")
+    if req_bin_sha and bin_sha != req_bin_sha:
+        os.remove(tmp_bin)
+        raise SystemExit(f"[upgrader] Binary SHA256 mismatch: expected {req_bin_sha}, got {bin_sha}")
     os.chmod(tmp_bin, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
     os.replace(tmp_bin, final_bin)
     cur_link = os.path.join(data_dir, "current_leanchain")
     shutil.copy2(final_bin, cur_link + ".tmp")
     os.replace(cur_link + ".tmp", cur_link)
-# Also hot-swap Web UI + server.py + l3_relayer.js from release asset `leanchain-ui.tar.gz` with retries!
-if url and "leanchain-linux-amd64" in url:
+
     ui_url = url.replace("leanchain-linux-amd64", "leanchain-ui.tar.gz")
-    import tarfile, time
-    ui_tar = os.path.join(data_dir, "upgrades", ver, "leanchain-ui.tar.gz")
+    ui_tar = os.path.join(dst_dir, "leanchain-ui.tar.gz")
+    req_ui_sha = checksums.get("leanchain-ui.tar.gz", "")
     for attempt in range(4):
         try:
-            req = urllib.request.Request(ui_url, headers={"User-Agent": "LeanChain-Upgrader/1.0"})
-            with urllib.request.urlopen(req, timeout=45) as r, open(ui_tar, "wb") as out:
-                shutil.copyfileobj(r, out)
+            fetch_to(ui_url, ui_tar, timeout=45)
+            ui_sha = sha256_file(ui_tar)
+            if req_ui_sha and ui_sha != req_ui_sha:
+                raise RuntimeError(f"UI SHA256 mismatch: expected {req_ui_sha}, got {ui_sha}")
+            stage_dir = os.path.join(data_dir, f"dashboard.staging.{ver}")
+            if os.path.exists(stage_dir):
+                shutil.rmtree(stage_dir)
+            os.makedirs(stage_dir, exist_ok=True)
+            safe_extract_tar(ui_tar, stage_dir)
+            if not (os.path.isfile(os.path.join(stage_dir, "server.py")) and os.path.isfile(os.path.join(stage_dir, "ui", "index.html"))):
+                raise RuntimeError("Staged UI bundle missing server.py or ui/index.html")
             dash_dst = os.path.join(data_dir, "dashboard")
-            os.makedirs(dash_dst, exist_ok=True)
-            with tarfile.open(ui_tar, "r:gz") as tf_arc:
-                tf_arc.extractall(dash_dst)
-            print(f"[upgrader] Hot-swapped Web UI & server.py to {ver}!", flush=True)
+            dash_prev = os.path.join(data_dir, "dashboard.prev")
+            if os.path.exists(dash_prev):
+                shutil.rmtree(dash_prev)
+            if os.path.exists(dash_dst):
+                os.replace(dash_dst, dash_prev)
+            os.replace(stage_dir, dash_dst)
+            print(f"[upgrader] Verified & atomically hot-swapped Web UI + server.py to {ver}!", flush=True)
             break
         except Exception as ex:
             print(f"[upgrader] UI bundle attempt {attempt+1}/4 failed: {ex}", flush=True)

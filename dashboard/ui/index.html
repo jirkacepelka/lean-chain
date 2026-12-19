@@ -3041,13 +3041,47 @@ function kpi(id,title,info='',pine=false){return `<div class="card kpi ${pine?'p
 function stamp(t){if(!t||t<1e9)return String(t??'—');const date=new Date(t<1e12?t*1000:t);return isNaN(date)?String(t):date.toLocaleString('en-US')}
 function arb(a){return /^0x[\da-f]{40}$/i.test(a)?`<a href="https://sepolia.arbiscan.io/address/${a}" target="_blank" rel="noopener noreferrer"><code>${a}</code> ↗</a>`:'—'}
 function empty(msg){return `<tr><td class="empty" colspan="8">${esc(msg)}</td></tr>`}
-async function api(path,body){
+let csrfToken='',authState={passphrase_set:false,authenticated:true,auth_mode:'same_origin_csrf'}
+async function ensureSession(force=false){
+ if(isDemo)return
+ if(csrfToken&&!force)return
+ try{
+  const r=await fetch('/api/auth/session',{cache:'no-store',credentials:'same-origin'})
+  if(r.ok){const s=await r.json();csrfToken=s.csrf_token||'';authState=s}
+ }catch{}
+}
+function openUnlockSessionModal(onSuccess){
+ panel('Unlock Operator Session',`<p>This node is protected with an Operator Passphrase. Enter it to authorize wallet or node actions.</p>
+  <form id="unlockSessForm" class="stack" autocomplete="off">
+   ${field('passphrase','Operator Passphrase','type="password" required minlength="8" placeholder="Enter passphrase"')}
+   <div class="row"><button class="primary" type="submit">Unlock Session</button><button type="button" id="cancelUnlock">Cancel</button></div>
+  </form>`)
+ $('cancelUnlock').onclick=()=>modal.close()
+ $('unlockSessForm').onsubmit=e=>{
+  e.preventDefault()
+  action(e.submitter,async()=>{
+   const pw=$('unlockSessForm').elements.passphrase.value
+   const d=await api('auth/login',{passphrase:pw})
+   csrfToken=d.csrf_token||csrfToken;authState.authenticated=true
+   modal.close();toast('Session unlocked.')
+   if(onSuccess)onSuccess()
+  },'modalError')
+ }
+}
+async function api(path,body,_retried=false){
  if(isDemo)return demo(path,body)
+ if(body!==undefined)await ensureSession(false)
  let res,d
  try{
- res=await fetch('/api/'+path,{cache:'no-store',signal:AbortSignal.timeout(15000),...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})})
- d=await res.json()
+  const headers=body===undefined?{}:{'Content-Type':'application/json','X-LeanChain-CSRF':csrfToken}
+  res=await fetch('/api/'+path,{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000),...(body===undefined?{}:{method:'POST',headers,body:JSON.stringify(body)})})
+  d=await res.json()
  }catch{throw Error(body?'No response. Check the operation before retrying.':'Server unavailable. Reconnecting…')}
+ if(body!==undefined&&res.status===403&&!_retried&&/CSRF/i.test(d.error||'')){
+  await ensureSession(true)
+  return api(path,body,true)
+ }
+ if(res.status===401&&d.auth_required){openUnlockSessionModal();throw Error(d.error||'Operator session is locked.')}
  if(!res.ok||d.ok===false){const msg=d.error||d.raw||'';throw Error(/[áčďěíňřšťúůýž]/i.test(msg)?'Request failed. Check your input and account status.':msg||'API error '+res.status)}
  return d
 }
@@ -3689,9 +3723,17 @@ function renderSeedGrid(mnemonic){
 function securityPage(){
  const g=generation
  workflow('Security & Keys',`<p>${esc(wallet.account_name)} · ${esc(short(activeShielded()))}</p>
- ${secret('master','Master Viewing Key')}<small>This key reveals activity across this account. Share a single-TX key instead.</small>
+ <h3>Master Viewing Key</h3><p>Not returned in routine API responses. Reveal only when you need to decrypt full account history. Share a single-TX key instead.</p>
+ <button id="vkRevealBtn">Reveal Master Viewing Key</button><div class="stack" id="vkArea"></div>
  <h3>12-Word Recovery Seed</h3><p>Anyone with these words can control your account. Stop screen sharing and keep the backup offline. Verify recovery before funding.</p>
  <button id="seedBtn">Reveal recovery seed</button><div class="stack" id="seedWords"></div>
+ <h3>Operator Session Lock (LAN Protection)</h3>
+ <p id="authModeDesc" class="muted">Protect all wallet transfers, key reveals, and node settings with an Operator Passphrase (PBKDF2-HMAC-SHA256).</p>
+ <form id="passForm" class="stack" autocomplete="off">
+  <div id="curPassWrap" hidden>${field('current_passphrase','Current Passphrase','type="password" placeholder="Current operator passphrase"')}</div>
+  ${field('new_passphrase','New Operator Passphrase (min 8 chars, leave blank to disable)','type="password" placeholder="Enter passphrase to lock LAN writes"')}
+  <div class="row"><button class="primary" type="submit" id="passSaveBtn">Save Passphrase</button><button type="button" id="lockSessBtn" hidden>Lock Session Now</button></div>
+ </form>
  <h3 id="management">Account management</h3><div class="bridgeTabs"><button type="button" id="tabGenSeed" aria-pressed="true">Create New (12-Word Seed)</button><button type="button" id="tabImpSeed" aria-pressed="false">Import 12-Word Seed</button></div>
  <form id="addAccForm" class="stack" autocomplete="off">
   ${field('name','Account Name','placeholder="e.g. Savings or Trading" maxlength="48"')}
@@ -3699,10 +3741,25 @@ function securityPage(){
   <small id="seedHint" class="muted">A fresh cryptographically random 12-word BIP-39 recovery phrase will be generated for your new shielded 0zk account.</small>
   <button class="primary" type="submit" id="addAccGo">Create Account</button>
  </form>`)
- $('master').value=activeViewingKey()
+ ensureSession(true).then(()=>{
+  if(g!==generation)return
+  if($('curPassWrap'))$('curPassWrap').hidden=!authState.passphrase_set
+  if($('lockSessBtn'))$('lockSessBtn').hidden=!authState.passphrase_set
+  if($('authModeDesc'))set('authModeDesc',authState.passphrase_set?'Status: Operator Passphrase enabled (all mutations & key reveals require an unlocked session + CSRF).':'Status: Same-origin CSRF protection active. Set a passphrase below to require login on shared LANs.')
+ })
  if(route.endsWith('/add'))$('management').scrollIntoView()
+ $('vkRevealBtn').onclick=()=>confirmOp('Reveal Master Viewing Key?','<p>This key decrypts all private transactions in this account.</p>',async()=>{
+  const d=await api('wallet/accounts/reveal-viewing-key',{confirm:true})
+  if(g!==generation||document.hidden||d.account_id!==wallet.active_account_id)return
+  const area=$('vkArea')
+  area.innerHTML=secret('master','Master Viewing Key')+'<button id="hideVk">Hide key</button>'
+  $('master').value=d.viewing_key||''
+  const hide=()=>area.replaceChildren()
+  $('hideVk').onclick=hide
+  setTimeout(hide,30000)
+ })
  $('seedBtn').onclick=()=>confirmOp('Reveal recovery seed?', '<p>Only continue in private. Never send these words to anyone.</p>',async()=>{
- const d=await api('wallet/accounts/reveal-seed',{})
+ const d=await api('wallet/accounts/reveal-seed',{confirm:true})
  if(g!==generation||document.hidden||d.account_id!==wallet.active_account_id)return
  const area=$('seedWords')
  area.innerHTML=(d.matches_account?'':'<strong class="notice error">These words are not verified for this account. Do not rely on them for recovery.</strong>')+renderSeedGrid(d.mnemonic)+'<button id="hideSeed">Hide words</button>'
@@ -3710,6 +3767,24 @@ function securityPage(){
  $('hideSeed').onclick=hide
  setTimeout(hide,30000)
  })
+ $('lockSessBtn').onclick=e=>action(e.currentTarget,async()=>{
+  await api('auth/logout',{})
+  await ensureSession(true)
+  toast('Operator session locked.')
+ },'modalError')
+ $('passForm').onsubmit=e=>{
+  e.preventDefault()
+  action(e.submitter,async()=>{
+   const fd=Object.fromEntries(new FormData($('passForm')))
+   const d=await api('auth/passphrase',{current_passphrase:fd.current_passphrase||'',new_passphrase:fd.new_passphrase||''})
+   if(d.csrf_token)csrfToken=d.csrf_token
+   await ensureSession(true)
+   $('passForm').reset()
+   if($('curPassWrap'))$('curPassWrap').hidden=!authState.passphrase_set
+   if($('lockSessBtn'))$('lockSessBtn').hidden=!authState.passphrase_set
+   toast(d.passphrase_set?'Operator Passphrase enabled.':'Operator Passphrase disabled.')
+  },'modalError')
+ }
  let importMode=false
  $('tabGenSeed').onclick=()=>{importMode=false;$('tabGenSeed').setAttribute('aria-pressed','true');$('tabImpSeed').setAttribute('aria-pressed','false');$('impSeedWrap').hidden=true;set('addAccGo','Create Account');set('seedHint','A fresh cryptographically random 12-word BIP-39 recovery phrase will be generated for your new shielded 0zk account.')}
  $('tabImpSeed').onclick=()=>{importMode=true;$('tabGenSeed').setAttribute('aria-pressed','false');$('tabImpSeed').setAttribute('aria-pressed','true');$('impSeedWrap').hidden=false;set('addAccGo','Import Account');set('seedHint','Use an English BIP-39 phrase created for LeanChain. Address derivation is LeanChain-specific. Never import a funded external wallet.')}

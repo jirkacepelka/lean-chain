@@ -34,6 +34,182 @@ BOOT_TIME = time.time()
 _queued_hooks = []
 _arb_cache = {"ts": 0, "l3_height": 0, "escrow_usdc": 0.0}
 _wallet_lock = threading.Lock()
+_rate_lock = threading.Lock()
+_rate_buckets = {}
+_sessions = {}
+_sessions_lock = threading.Lock()
+
+NETWORK_ID = os.environ.get("LEANCHAIN_NETWORK_ID", "leanchain-arb-sepolia-l3")
+ALLOWED_RELEASE_PREFIX = os.environ.get(
+    "LEANCHAIN_ALLOWED_RELEASE_PREFIX",
+    f"https://github.com/{GITHUB_REPO}/releases/download/",
+)
+MAX_BODY_BYTES = 65536
+ADMIN_AUTH_PATH = os.path.join(DATA_DIR, "admin_auth.json")
+SESSION_SECRET_PATH = os.path.join(DATA_DIR, ".session_secret")
+SEEN_P2P_PATH = os.path.join(DATA_DIR, "seen_p2p_notes.json")
+P2P_NETWORK_KEY = os.environ.get("LEANCHAIN_P2P_KEY", f"leanchain-p2p-v1:{NETWORK_ID}")
+
+
+def _write_private_file(path: str, content: str):
+    os.makedirs(os.path.dirname(path) or DATA_DIR, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(content)
+    try:
+        os.chmod(tmp, 0o600)
+    except Exception:
+        pass
+    os.replace(tmp, path)
+
+
+def get_session_secret() -> str:
+    env_s = os.environ.get("LEANCHAIN_SESSION_SECRET", "").strip()
+    if env_s:
+        return env_s
+    try:
+        if os.path.exists(SESSION_SECRET_PATH):
+            s = open(SESSION_SECRET_PATH, "r", encoding="utf-8").read().strip()
+            if len(s) >= 32:
+                return s
+    except Exception:
+        pass
+    s = secrets.token_hex(32)
+    try:
+        _write_private_file(SESSION_SECRET_PATH, s)
+    except Exception:
+        pass
+    return s
+
+
+def load_admin_auth() -> dict:
+    try:
+        if os.path.exists(ADMIN_AUTH_PATH):
+            return json.load(open(ADMIN_AUTH_PATH, "r", encoding="utf-8"))
+    except Exception:
+        pass
+    token = os.environ.get("LEANCHAIN_ADMIN_TOKEN", "").strip() or secrets.token_hex(24)
+    data = {
+        "passphrase_set": False,
+        "passphrase_salt": "",
+        "passphrase_hash": "",
+        "admin_token_hash": hashlib.sha256(token.encode("utf-8")).hexdigest(),
+    }
+    try:
+        _write_private_file(ADMIN_AUTH_PATH, json.dumps(data, indent=2))
+        if not os.environ.get("LEANCHAIN_ADMIN_TOKEN"):
+            _write_private_file(os.path.join(DATA_DIR, ".admin_token"), token)
+    except Exception:
+        pass
+    return data
+
+
+def hash_passphrase(passphrase: str, salt_hex: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), bytes.fromhex(salt_hex), 200_000).hex()
+
+
+def verify_admin_passphrase(passphrase: str) -> bool:
+    auth = load_admin_auth()
+    if not auth.get("passphrase_set"):
+        return True
+    salt = auth.get("passphrase_salt") or ""
+    expected = auth.get("passphrase_hash") or ""
+    if not salt or not expected:
+        return False
+    return hmac.compare_digest(hash_passphrase(passphrase, salt), expected)
+
+
+def create_session(authenticated: bool) -> dict:
+    sid = secrets.token_urlsafe(32)
+    csrf = secrets.token_urlsafe(24)
+    now = time.time()
+    rec = {"sid": sid, "csrf": csrf, "authenticated": bool(authenticated), "created_at": now, "expires_at": now + 43200}
+    with _sessions_lock:
+        if len(_sessions) > 256:
+            expired = [k for k, v in _sessions.items() if v["expires_at"] < now]
+            for k in expired:
+                _sessions.pop(k, None)
+        _sessions[sid] = rec
+    return rec
+
+
+def get_session(sid: str):
+    if not sid:
+        return None
+    now = time.time()
+    with _sessions_lock:
+        rec = _sessions.get(sid)
+        if not rec:
+            return None
+        if rec["expires_at"] < now:
+            _sessions.pop(sid, None)
+            return None
+        return rec
+
+
+def rate_limit_ok(ip: str, bucket: str, limit: int, window_sec: float = 60.0) -> bool:
+    now = time.time()
+    key = (ip or "unknown", bucket)
+    with _rate_lock:
+        arr = [t for t in _rate_buckets.get(key, []) if now - t < window_sec]
+        if len(arr) >= limit:
+            _rate_buckets[key] = arr
+            return False
+        arr.append(now)
+        _rate_buckets[key] = arr
+        return True
+
+
+def sign_p2p_envelope(payload: dict) -> dict:
+    env = dict(payload)
+    ts = int(env.get("ts") or time.time())
+    env["network_id"] = NETWORK_ID
+    env["ts"] = ts
+    msg = f"{NETWORK_ID}|{env.get('tx_id','')}|{env.get('recipient','')}|{round(float(env.get('amount_usdc',0.0)),6):.6f}|{int(env.get('height',0))}|{ts}"
+    env["envelope_sig"] = hmac.new(P2P_NETWORK_KEY.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+    return env
+
+
+def verify_p2p_envelope(payload: dict) -> tuple:
+    tx_id = str(payload.get("tx_id") or "").strip()
+    rec = str(payload.get("recipient") or "").strip()
+    if not re.fullmatch(r"0x[0-9a-fA-F]{64}", tx_id):
+        return False, "Invalid P2P tx_id format"
+    if not re.fullmatch(r"0zk1[0-9a-fA-F]{16,96}", rec):
+        return False, "Invalid P2P recipient format"
+    try:
+        amt = round(float(payload.get("amount_usdc", 0.0)), 6)
+        h = int(payload.get("height", 0))
+        ts = int(payload.get("ts", 0))
+    except Exception:
+        return False, "Invalid numeric P2P envelope fields"
+    if amt <= 0 or amt > 1_000_000:
+        return False, "P2P amount out of bounds"
+    if payload.get("network_id") != NETWORK_ID:
+        return False, "P2P network_id mismatch"
+    if abs(int(time.time()) - ts) > 300:
+        return False, "P2P envelope timestamp expired"
+    sig = str(payload.get("envelope_sig") or "").strip().lower()
+    msg = f"{NETWORK_ID}|{tx_id}|{rec}|{amt:.6f}|{h}|{ts}"
+    expected = hmac.new(P2P_NETWORK_KEY.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not sig or not hmac.compare_digest(sig, expected):
+        return False, "Invalid P2P envelope signature"
+    return True, ""
+
+
+def mark_p2p_tx_seen(tx_id: str) -> bool:
+    """Returns True if tx_id is new (and marks it seen), False if it is a replay."""
+    seen = []
+    try:
+        if os.path.exists(SEEN_P2P_PATH):
+            seen = json.load(open(SEEN_P2P_PATH, "r", encoding="utf-8"))
+    except Exception:
+        seen = []
+    if tx_id in seen:
+        return False
+    seen.insert(0, tx_id)
+    _write_private_file(SEEN_P2P_PATH, json.dumps(seen[:2000]))
+    return True
 
 
 def load_tx_index() -> list:
@@ -1277,16 +1453,95 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _json(self, obj, code=200):
+    def _client_ip(self) -> str:
+        return (self.client_address[0] if self.client_address else "") or "unknown"
+
+    def _parse_cookies(self) -> dict:
+        raw = self.headers.get("Cookie", "") or ""
+        out = {}
+        for part in raw.split(";"):
+            if "=" in part:
+                k, v = part.split("=", 1)
+                out[k.strip()] = v.strip()
+        return out
+
+    def _is_same_origin(self) -> bool:
+        sfs = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sfs and sfs not in ("same-origin", "same-site", "none"):
+            return False
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            host = (self.headers.get("Host") or "").strip()
+            try:
+                p = urllib.parse.urlparse(origin)
+                if not host or p.netloc.lower() != host.lower():
+                    return False
+            except Exception:
+                return False
+        return True
+
+    def _has_bearer_admin(self) -> bool:
+        auth_h = (self.headers.get("Authorization") or "").strip()
+        if not auth_h.lower().startswith("bearer "):
+            return False
+        tok = auth_h[7:].strip()
+        if not tok:
+            return False
+        expected_hash = load_admin_auth().get("admin_token_hash") or ""
+        return bool(expected_hash) and hmac.compare_digest(hashlib.sha256(tok.encode("utf-8")).hexdigest(), expected_hash)
+
+    def _require_auth_csrf(self) -> bool:
+        if not self._is_same_origin():
+            self._json({"ok": False, "error": "Cross-origin request blocked (CSRF protection)."}, 403)
+            return False
+        if self._has_bearer_admin():
+            return True
+        sid = self._parse_cookies().get("lc_session", "")
+        sess = get_session(sid)
+        csrf_hdr = (self.headers.get("X-LeanChain-CSRF") or "").strip()
+        if not sess or not csrf_hdr or not hmac.compare_digest(csrf_hdr, sess["csrf"]):
+            self._json({"ok": False, "error": "Missing or invalid session CSRF token. Reload the page."}, 403)
+            return False
+        auth = load_admin_auth()
+        if auth.get("passphrase_set") and not sess.get("authenticated"):
+            self._json({"ok": False, "error": "Operator session is locked. Unlock with your passphrase.", "auth_required": True}, 401)
+            return False
+        return True
+
+    def _read_json_body(self, max_bytes: int = MAX_BODY_BYTES):
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except Exception:
+            self._json({"ok": False, "error": "Invalid Content-Length"}, 400)
+            return None
+        if n < 0 or n > max_bytes:
+            self._json({"ok": False, "error": f"Request payload exceeds {max_bytes} bytes limit."}, 413)
+            return None
+        try:
+            raw = self.rfile.read(n).decode("utf-8") if n > 0 else "{}"
+            return json.loads(raw or "{}")
+        except Exception:
+            self._json({"ok": False, "error": "Malformed JSON payload."}, 400)
+            return None
+
+    def _json(self, obj, code=200, extra_headers=None):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
+        if not rate_limit_ok(self._client_ip(), "get", 300, 60.0):
+            return self._json({"ok": False, "error": "Rate limit exceeded."}, 429)
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/" or parsed.path == "/index.html":
             if os.path.exists(CUSTOM_UI_PATH):
@@ -1297,9 +1552,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "same-origin")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif parsed.path == "/api/auth/session":
+            if not self._is_same_origin():
+                return self._json({"ok": False, "error": "Cross-origin session request blocked."}, 403)
+            auth = load_admin_auth()
+            sid = self._parse_cookies().get("lc_session", "")
+            sess = get_session(sid)
+            extra = []
+            if not sess:
+                sess = create_session(authenticated=not auth.get("passphrase_set"))
+                extra.append(("Set-Cookie", f"lc_session={sess['sid']}; HttpOnly; SameSite=Strict; Path=/"))
+            self._json({
+                "ok": True,
+                "passphrase_set": bool(auth.get("passphrase_set")),
+                "authenticated": bool(sess["authenticated"] or not auth.get("passphrase_set")),
+                "auth_mode": "passphrase_locked" if auth.get("passphrase_set") else "same_origin_csrf",
+                "csrf_token": sess["csrf"],
+            }, extra_headers=extra)
         elif parsed.path == "/api/setup/status":
             configured, cfg = load_node_config()
             self._json({
@@ -1468,7 +1743,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "accounts": list_wallet_accounts_summary(st),
                 "has_seed": bool(w.get("mnemonic")),
                 "shielded_address": w["shielded_address"],
-                "viewing_key": w["viewing_key"],
+                "viewing_key_set": bool(w.get("viewing_key")),
                 "usdc_balance": round(float(w.get("usdc_balance", 0.0)), 6),
                 "staked_usdc": round(float(w.get("staked_usdc", 0.0)), 6),
                 "delegations": w.get("delegations") or ({"local-validator": round(float(w.get("staked_usdc", 0.0)), 6)} if float(w.get("staked_usdc", 0.0)) > 0 else {}),
@@ -1493,7 +1768,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "Snapshot zatím neexistuje."}, 404)
             raw = open(sp, "rb").read()
             snap_h = int.from_bytes(raw[8:16], "little") if len(raw) >= 16 else 0
-            self._json({"ok": True, "height": snap_h, "bytes": len(raw), "snapshot_b64": base64.b64encode(raw).decode("ascii")})
+            snap_sha = hashlib.sha256(raw).hexdigest()
+            ts_now = int(time.time())
+            sig_msg = f"{NETWORK_ID}|SNAPSHOT|{snap_h}|{len(raw)}|{snap_sha}|{ts_now}"
+            snap_sig = hmac.new(P2P_NETWORK_KEY.encode("utf-8"), sig_msg.encode("utf-8"), hashlib.sha256).hexdigest()
+            self._json({
+                "ok": True,
+                "network_id": NETWORK_ID,
+                "height": snap_h,
+                "bytes": len(raw),
+                "sha256": snap_sha,
+                "signed_at": ts_now,
+                "envelope_sig": snap_sig,
+                "snapshot_b64": base64.b64encode(raw).decode("ascii"),
+            })
         elif parsed.path == "/api/p2p/inbox":
             qs = urllib.parse.parse_qs(parsed.query)
             rec = qs.get("recipient", [""])[0].strip()
@@ -1619,7 +1907,88 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/api/setup/generate-keys":
+        ip = self._client_ip()
+        if parsed.path == "/api/p2p/note":
+            if not rate_limit_ok(ip, "p2p_note", 30, 60.0):
+                return self._json({"ok": False, "error": "P2P rate limit exceeded."}, 429)
+        elif parsed.path in ("/api/auth/login", "/api/auth/passphrase", "/api/wallet/accounts/reveal-seed", "/api/wallet/accounts/reveal-viewing-key"):
+            if not rate_limit_ok(ip, "auth_reveal", 15, 60.0):
+                return self._json({"ok": False, "error": "Too many authentication/reveal requests."}, 429)
+        else:
+            if not rate_limit_ok(ip, "post", 90, 60.0):
+                return self._json({"ok": False, "error": "Rate limit exceeded."}, 429)
+
+        # Public P2P envelope endpoint & read-only decrypt & login handle their own auth below
+        if parsed.path not in ("/api/p2p/note", "/api/auth/login", "/api/tx/decrypt"):
+            if not self._require_auth_csrf():
+                return
+
+        if parsed.path == "/api/auth/login":
+            if not self._is_same_origin():
+                return self._json({"ok": False, "error": "Cross-origin login blocked."}, 403)
+            body = self._read_json_body()
+            if body is None:
+                return
+            pw = str(body.get("passphrase") or "")
+            if not verify_admin_passphrase(pw):
+                return self._json({"ok": False, "error": "Invalid operator passphrase."}, 401)
+            sess = create_session(authenticated=True)
+            return self._json(
+                {"ok": True, "authenticated": True, "csrf_token": sess["csrf"]},
+                extra_headers=[("Set-Cookie", f"lc_session={sess['sid']}; HttpOnly; SameSite=Strict; Path=/")],
+            )
+        elif parsed.path == "/api/auth/logout":
+            sid = self._parse_cookies().get("lc_session", "")
+            with _sessions_lock:
+                _sessions.pop(sid, None)
+            auth = load_admin_auth()
+            sess = create_session(authenticated=not auth.get("passphrase_set"))
+            return self._json(
+                {"ok": True, "authenticated": sess["authenticated"], "csrf_token": sess["csrf"]},
+                extra_headers=[("Set-Cookie", f"lc_session={sess['sid']}; HttpOnly; SameSite=Strict; Path=/")],
+            )
+        elif parsed.path == "/api/auth/passphrase":
+            body = self._read_json_body()
+            if body is None:
+                return
+            auth = load_admin_auth()
+            if auth.get("passphrase_set"):
+                cur_pw = str(body.get("current_passphrase") or "")
+                if not verify_admin_passphrase(cur_pw):
+                    return self._json({"ok": False, "error": "Current passphrase is incorrect."}, 401)
+            new_pw = str(body.get("new_passphrase") or "").strip()
+            if not new_pw:
+                auth["passphrase_set"] = False
+                auth["passphrase_salt"] = ""
+                auth["passphrase_hash"] = ""
+                _write_private_file(ADMIN_AUTH_PATH, json.dumps(auth, indent=2))
+                return self._json({"ok": True, "passphrase_set": False})
+            if len(new_pw) < 8:
+                return self._json({"ok": False, "error": "Operator passphrase must be at least 8 characters."}, 400)
+            salt = secrets.token_hex(16)
+            auth["passphrase_set"] = True
+            auth["passphrase_salt"] = salt
+            auth["passphrase_hash"] = hash_passphrase(new_pw, salt)
+            _write_private_file(ADMIN_AUTH_PATH, json.dumps(auth, indent=2))
+            sess = create_session(authenticated=True)
+            return self._json(
+                {"ok": True, "passphrase_set": True, "authenticated": True, "csrf_token": sess["csrf"]},
+                extra_headers=[("Set-Cookie", f"lc_session={sess['sid']}; HttpOnly; SameSite=Strict; Path=/")],
+            )
+        elif parsed.path == "/api/wallet/accounts/reveal-viewing-key":
+            body = self._read_json_body()
+            if body is None:
+                return
+            if not body.get("confirm"):
+                return self._json({"ok": False, "error": "Explicit confirmation required to reveal viewing key."}, 400)
+            aid, w, _ = get_active_wallet()
+            return self._json({
+                "ok": True,
+                "account_id": aid,
+                "name": w.get("name") or "Account 1",
+                "viewing_key": w.get("viewing_key") or "",
+            })
+        elif parsed.path == "/api/setup/generate-keys":
             self._json({"ok": True, **generate_setup_keys()})
         elif parsed.path == "/api/setup/apply":
             n = int(self.headers.get("Content-Length", "0"))
@@ -1728,13 +2097,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "note": "Tento klíč odemkne výhradně tuto jednu transakci a neprozradí žádný jiný pohyb v peněžence.",
             })
         elif parsed.path == "/api/p2p/note":
-            n = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            body = self._read_json_body()
+            if body is None:
+                return
+            ok_env, err_env = verify_p2p_envelope(body)
+            if not ok_env:
+                return self._json({"ok": False, "error": err_env}, 403)
             tx_id = str(body.get("tx_id", "")).strip()
             rec = str(body.get("recipient", "")).strip()
             amt = round(float(body.get("amount_usdc", 0.0)), 6)
-            if not tx_id or not rec or amt <= 0:
-                return self._json({"ok": False, "error": "Neplatná P2P poznámka."}, 400)
+            if not mark_p2p_tx_seen(tx_id):
+                return self._json({"ok": False, "error": "Duplicate / replayed P2P note rejected."}, 409)
             note = {
                 "tx_id": tx_id,
                 "recipient": rec,
@@ -1855,6 +2228,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             save_account_store(st)
             self._json({"ok": True, "active_account_id": target_id})
         elif parsed.path == "/api/wallet/accounts/reveal-seed":
+            body = self._read_json_body()
+            if body is None:
+                return
+            if not body.get("confirm"):
+                return self._json({"ok": False, "error": "Explicit confirmation required to reveal recovery seed."}, 400)
             aid, w, st = get_active_wallet()
             if not w.get("mnemonic"):
                 w["mnemonic"] = generate_mnemonic_12()
@@ -1889,14 +2267,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 w["total_fees_collected_usdc"] = round(float(w.get("total_fees_collected_usdc", 0.0)) + fee, 6)
                 entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Confirmed (Black-Box)", memo, fee_usdc=fee)
                 save_active_wallet(aid, w, st)
-                p2p_note = {
+                p2p_note = sign_p2p_envelope({
                     "tx_id": entry["tx_id"],
                     "recipient": rec,
                     "amount_usdc": round(amt, 6),
                     "memo": memo,
                     "height": entry["height"],
                     "time": entry["time"],
-                }
+                })
                 store_p2p_note(p2p_note)
                 # Credit immediately if sent to another local account on this same node!
                 w0 = load_wallet()
@@ -2142,11 +2520,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             add_event(f"GitHub Release check -> {rel.get('tag') or rel.get('error')}")
             self._json(rel)
         elif parsed.path == "/api/upgrade/approve":
-            n = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
-            ver = re.sub(r"[^a-zA-Z0-9._-]", "", str(body.get("version", "")))
+            body = self._read_json_body()
+            if body is None:
+                return
+            ver = str(body.get("version", "")).strip()
+            if not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)?", ver):
+                return self._json({"ok": False, "error": "Invalid semantic version format"}, 400)
             th = int(body.get("target_height", 0))
             dl = str(body.get("download_url", "")).strip()
+            if dl and not dl.startswith(ALLOWED_RELEASE_PREFIX):
+                return self._json({"ok": False, "error": f"Untrusted download_url: must start with {ALLOWED_RELEASE_PREFIX}"}, 403)
             sha = re.sub(r"[^0-9a-fA-F]", "", str(body.get("sha256", "")))
             if not ver or th <= 0:
                 return self._json({"ok": False, "error": "Invalid version or target_height"}, 400)
