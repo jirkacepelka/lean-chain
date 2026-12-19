@@ -41,6 +41,7 @@
   __declspec(dllimport) int __stdcall WriteFile(
       handle_t hFile, const void *lpBuffer, uint32_t nNumberOfBytesToWrite,
       uint32_t *lpNumberOfBytesWritten, void *lpOverlapped);
+  __declspec(dllimport) int __stdcall FlushFileBuffers(handle_t hFile);
   __declspec(dllimport) int __stdcall CloseHandle(handle_t hObject);
 #else
   #define PROT_READ_V  1
@@ -60,6 +61,7 @@
   extern int64_t read(int fd, void *buf, size_t count);
   extern int64_t write(int fd, const void *buf, size_t count);
   extern int64_t lseek(int fd, int64_t offset, int whence);
+  extern int fsync(int fd);
   extern int close(int fd);
 #endif
 
@@ -268,11 +270,33 @@ LEAN_EXPORT lean_obj_res lean_nf_store_insert(b_lean_obj_arg nf, lean_obj_arg wo
 #ifdef _WIN32
         uint32_t written = 0;
         WriteFile((handle_t)(uintptr_t)g_nf_fd, p, 32, &written, NULL);
+        FlushFileBuffers((handle_t)(uintptr_t)g_nf_fd);
 #else
         (void)write((int)g_nf_fd, p, 32);
+        (void)fsync((int)g_nf_fd);
 #endif
     }
     return lean_io_result_mk_ok(lean_box(1));
+}
+
+/* Flush & fsync a file path to stable storage before atomic rename (crash consistency H2) */
+LEAN_EXPORT lean_obj_res lean_fsync_file(b_lean_obj_arg path_obj, lean_obj_arg world) {
+    (void)world;
+    const char *path = lean_string_cstr(path_obj);
+#ifdef _WIN32
+    handle_t h = CreateFileA(path, GENERIC_WRITE_V, FILE_SHARE_READ_V, NULL,
+                             OPEN_ALWAYS_V, FILE_ATTRIBUTE_NORMAL_V, NULL);
+    if (h == INVALID_H) return lean_io_result_mk_ok(lean_box(0));
+    int ok = FlushFileBuffers(h);
+    CloseHandle(h);
+    return lean_io_result_mk_ok(lean_box(ok ? 1 : 0));
+#else
+    int fd = open(path, O_RDWR_V, 0644);
+    if (fd < 0) return lean_io_result_mk_ok(lean_box(0));
+    int ok = (fsync(fd) == 0);
+    close(fd);
+    return lean_io_result_mk_ok(lean_box(ok ? 1 : 0));
+#endif
 }
 
 /* ---- Append-Only Disk Archive (O(1) RAM streaming) ---- */

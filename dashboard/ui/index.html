@@ -3816,6 +3816,7 @@ function walletPage(){
     <button data-op="stake">${icon('stake')}Stake</button>
     <div class="rewardLine">Claimable rewards <span id="rewards">—</span></div>
     <button id="claim">${icon('claim')}Claim</button>
+    <div class="rewardLine" id="unbondingRow" hidden style="grid-column:1/-1;margin-top:4px;font-size:12px;color:var(--muted)">Unbonding (10 epochs) <strong id="unbondingAmt" style="color:var(--ink)"></strong> <span id="unbondingHint"></span></div>
    </section>
   </div>
  </div>
@@ -3869,6 +3870,7 @@ async function refreshWallet(){
  $('loadingWallet').hidden=true;$('walletBody').hidden=false;set('walletIssue','')
  set('balance',num(w.usdc_balance,4));html('stake',money(w.staked_usdc));html('rewards',money(w.pending_rewards_usdc))
  set('stakeHint',num(w.apy_est_pct,2)+'% APY')
+ const ubRow=$('unbondingRow');if(ubRow){const ub=Number(w.unbonding_usdc||0);ubRow.hidden=!(ub>0);if(ub>0){html('unbondingAmt',money(ub));const nxt=(w.unbonding_entries||[])[0];set('unbondingHint',nxt?`· unlocks epoch #${nxt.unlock_epoch} (${nxt.remaining_epochs??'…'} left)`:'')}}
  $('claim').disabled=!(w.pending_rewards_usdc>0)||writeBusy
 
  $('receive').disabled=!activeShielded()

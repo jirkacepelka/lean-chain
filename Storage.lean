@@ -42,6 +42,12 @@ opaque nfStoreInsertRaw (nf : @& ByteArray) : IO UInt8
 @[inline] def nfStoreInsert (nf : ByteArray) : IO Bool := do
   return (← nfStoreInsertRaw nf) == 1
 
+@[extern "lean_fsync_file"]
+opaque fsyncFileRaw (path : @& String) : IO UInt8
+
+@[inline] def fsyncFile (path : String) : IO Bool := do
+  return (← fsyncFileRaw path) == 1
+
 @[extern "lean_archive_open"]
 opaque archiveOpen (path : @& String) : IO UInt64
 

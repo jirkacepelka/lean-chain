@@ -347,6 +347,7 @@ def savePersistedStateAtomic
   let dstPath := System.FilePath.mk statePath
   try
     IO.FS.writeBinFile tmpPath raw
+    let _ ← fsyncFile tmpPath.toString
     IO.FS.rename tmpPath dstPath
   catch _ =>
     pure ()

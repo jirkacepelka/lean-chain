@@ -48,7 +48,84 @@ MAX_BODY_BYTES = 65536
 ADMIN_AUTH_PATH = os.path.join(DATA_DIR, "admin_auth.json")
 SESSION_SECRET_PATH = os.path.join(DATA_DIR, ".session_secret")
 SEEN_P2P_PATH = os.path.join(DATA_DIR, "seen_p2p_notes.json")
+WALLET_JOURNAL_PATH = os.path.join(DATA_DIR, "wallet_journal.jsonl")
+UNBONDING_EPOCHS = 10
 P2P_NETWORK_KEY = os.environ.get("LEANCHAIN_P2P_KEY", f"leanchain-p2p-v1:{NETWORK_ID}")
+
+
+def to_micro(val) -> int:
+    try:
+        return max(0, int(round(float(val or 0.0) * 1_000_000)))
+    except Exception:
+        return 0
+
+
+def from_micro(micro: int) -> float:
+    return round(max(0, int(micro)) / 1_000_000.0, 6)
+
+
+def append_wallet_journal(account_id: str, event_id: str, kind: str, asset_id: int, delta_micro: int, height: int = 0, epoch: int = 0, meta: dict = None):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    rec = {
+        "ts": int(time.time()),
+        "event_id": event_id,
+        "account_id": account_id,
+        "kind": kind,
+        "asset_id": int(asset_id),
+        "delta_micro": int(delta_micro),
+        "height": int(height),
+        "epoch": int(epoch),
+        "meta": meta or {},
+    }
+    try:
+        with open(WALLET_JOURNAL_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def settle_matured_unbonds(w: dict, cur_epoch: int, cur_height: int, aid: str) -> bool:
+    """Enforces Covenants.lean unbond_timelock_enforced: release ONLY when cur_epoch >= unlock_epoch."""
+    entries = w.get("unbonding_entries")
+    if not isinstance(entries, list) or not entries or cur_epoch <= 0:
+        return False
+    still_locked = []
+    released_micro = 0
+    changed = False
+    for e in entries:
+        unlock_ep = int(e.get("unlock_epoch", 0))
+        amt_m = int(e.get("amount_micro", to_micro(e.get("amount_usdc", 0))))
+        if cur_epoch >= unlock_ep and amt_m > 0:
+            released_micro += amt_m
+            changed = True
+            append_wallet_journal(
+                aid, e.get("id") or f"ub_rel_{cur_epoch}_{amt_m}", "unbond_release", 0, amt_m,
+                height=cur_height, epoch=cur_epoch, meta={"validator_id": e.get("validator_id", "")},
+            )
+            w.setdefault("history", []).insert(0, {
+                "time": time.strftime("%H:%M:%S"),
+                "kind": "unstake",
+                "amount_usdc": from_micro(amt_m),
+                "target": f"Unbond Released ← {e.get('validator_name') or e.get('validator_id') or 'Validator'}",
+                "height": cur_height,
+                "status": "Released to Available",
+            })
+        else:
+            e["remaining_epochs"] = max(0, unlock_ep - cur_epoch)
+            still_locked.append(e)
+    if changed:
+        avail_m = to_micro(w.get("usdc_balance", 0.0)) + released_micro
+        w["usdc_balance"] = from_micro(avail_m)
+        w["unbonding_entries"] = still_locked
+        w["unbonding_usdc"] = from_micro(sum(int(x.get("amount_micro", 0)) for x in still_locked))
+    else:
+        w["unbonding_usdc"] = from_micro(sum(int(x.get("amount_micro", 0)) for x in still_locked))
+    return changed
 
 
 def _write_private_file(path: str, content: str):
@@ -1703,12 +1780,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             sync_incoming_p2p_notes(w, cfg, int(node.get("HEIGHT", "0")))
             if aid != "default" and float(w.get("usdc_balance", 0.0)) != before_bal:
                 save_active_wallet(aid, w, st)
+            # Mature any PoS unbonding locks whose unlock_epoch <= current_epoch (Covenants.lean C3)
+            cur_epoch_now = int(node.get("EPOCH", "0") or "0")
+            cur_height_now = int(node.get("HEIGHT", "0") or "0")
+            if settle_matured_unbonds(w, cur_epoch_now, cur_height_now, aid):
+                save_active_wallet(aid, w, st)
+            unbonding_now = round(float(w.get("unbonding_usdc", 0.0)), 6)
             # Hard upper cap: single wallet can still never exceed total live Arbitrum Escrow
-            if escrow_cap > 0 and round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)) + fee_pool, 6) > escrow_cap + 0.000001:
+            if escrow_cap > 0 and round(float(w.get("usdc_balance", 0.0)) + float(w.get("staked_usdc", 0.0)) + unbonding_now + fee_pool, 6) > escrow_cap + 0.000001:
                 w["fee_pool_usdc"] = min(fee_pool, escrow_cap)
                 rem = round(max(0.0, escrow_cap - w["fee_pool_usdc"]), 6)
                 w["staked_usdc"] = min(float(w.get("staked_usdc", 0.0)), rem)
-                w["usdc_balance"] = round(max(0.0, rem - w["staked_usdc"]), 6)
+                rem2 = round(max(0.0, rem - w["staked_usdc"]), 6)
+                w["unbonding_usdc"] = min(unbonding_now, rem2)
+                w["usdc_balance"] = round(max(0.0, rem2 - w["unbonding_usdc"]), 6)
                 save_active_wallet(aid, w, st)
             vstats = compute_validator_stats(node, cfg, arb, w)
             pending_rew = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
@@ -1745,7 +1830,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "shielded_address": w["shielded_address"],
                 "viewing_key_set": bool(w.get("viewing_key")),
                 "usdc_balance": round(float(w.get("usdc_balance", 0.0)), 6),
+                "usdc_balance_micro": to_micro(w.get("usdc_balance", 0.0)),
                 "staked_usdc": round(float(w.get("staked_usdc", 0.0)), 6),
+                "staked_micro": to_micro(w.get("staked_usdc", 0.0)),
+                "unbonding_usdc": round(float(w.get("unbonding_usdc", 0.0)), 6),
+                "unbonding_micro": to_micro(w.get("unbonding_usdc", 0.0)),
+                "unbonding_epochs": UNBONDING_EPOCHS,
+                "current_epoch": cur_epoch_now,
+                "unbonding_entries": w.get("unbonding_entries") or [],
                 "delegations": w.get("delegations") or ({"local-validator": round(float(w.get("staked_usdc", 0.0)), 6)} if float(w.get("staked_usdc", 0.0)) > 0 else {}),
                 "validators": vals,
                 "min_fee_usdc": vstats.get("fee_per_tx_usdc", 0.001),
@@ -2262,10 +2354,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     kv_r = parse_kv(resp)
                     if not kv_r.get("ok"):
                         return self._json({"ok": False, "error": resp}, 400)
-                w["usdc_balance"] = round(w["usdc_balance"] - amt - fee, 6)
-                w["fee_pool_usdc"] = round(float(w.get("fee_pool_usdc", 0.0)) + fee, 6)
-                w["total_fees_collected_usdc"] = round(float(w.get("total_fees_collected_usdc", 0.0)) + fee, 6)
+                w["usdc_balance"] = from_micro(max(0, to_micro(w["usdc_balance"]) - to_micro(amt) - to_micro(fee)))
+                w["fee_pool_usdc"] = from_micro(to_micro(w.get("fee_pool_usdc", 0.0)) + to_micro(fee))
+                w["total_fees_collected_usdc"] = from_micro(to_micro(w.get("total_fees_collected_usdc", 0.0)) + to_micro(fee))
                 entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Confirmed (Black-Box)", memo, fee_usdc=fee)
+                append_wallet_journal(aid, entry["tx_id"], "send", 0, -(to_micro(amt) + to_micro(fee)), height=entry["height"], meta={"recipient": rec, "fee_micro": to_micro(fee)})
                 save_active_wallet(aid, w, st)
                 p2p_note = sign_p2p_envelope({
                     "tx_id": entry["tx_id"],
@@ -2306,13 +2399,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     resp = tcp_rpc(f"SEND {max(1, int(round(amt * 1_000_000)))}")
                     kv_r = parse_kv(resp)
-                w["usdc_balance"] = round(w["usdc_balance"] - amt, 6)
+                w["usdc_balance"] = from_micro(max(0, to_micro(w["usdc_balance"]) - to_micro(amt)))
                 dels = w.setdefault("delegations", {})
-                if not dels and float(w.get("staked_usdc", 0.0)) > 0:
-                    dels["local-validator"] = round(float(w["staked_usdc"]), 6)
-                dels[val_id] = round(float(dels.get(val_id, 0.0)) + amt, 6)
-                w["staked_usdc"] = round(sum(float(v) for v in dels.values()), 6)
+                if not dels and to_micro(w.get("staked_usdc", 0.0)) > 0:
+                    dels["local-validator"] = from_micro(to_micro(w["staked_usdc"]))
+                dels[val_id] = from_micro(to_micro(dels.get(val_id, 0.0)) + to_micro(amt))
+                w["staked_usdc"] = from_micro(sum(to_micro(v) for v in dels.values()))
                 entry = record_blackbox_tx(w, "stake", amt, f"PoS Delegation → {val_name}", int(kv_r.get("HEIGHT", "0")), "Bonded (PoS)", f"Delegated to {val_name}")
+                append_wallet_journal(aid, entry["tx_id"], "stake", 0, -to_micro(amt), height=entry["height"], meta={"validator_id": val_id})
                 save_active_wallet(aid, w, st)
                 register_self_on_peers(cfg_cur)
                 add_event(f"POS DELEGATE +{amt} USDC -> {val_name} (block #{entry['height']})")
@@ -2320,50 +2414,83 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as ex:
                 self._json({"ok": False, "error": str(ex)}, 500)
         elif parsed.path == "/api/wallet/unstake":
-            n = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
-            amt = float(body.get("amount_usdc", 0))
+            body = self._read_json_body()
+            if body is None:
+                return
+            amt_m = to_micro(body.get("amount_usdc", 0))
+            amt = from_micro(amt_m)
             val_id = str(body.get("validator_id", "local-validator")).strip() or "local-validator"
             val_name = str(body.get("validator_name", val_id)).strip()[:60]
             aid, w, st = get_active_wallet()
             dels = w.setdefault("delegations", {})
-            if not dels and float(w.get("staked_usdc", 0.0)) > 0:
-                dels["local-validator"] = round(float(w["staked_usdc"]), 6)
-            cur_del = round(float(dels.get(val_id, 0.0)), 6)
-            if amt <= 0 or cur_del < amt - 0.000001:
+            if not dels and to_micro(w.get("staked_usdc", 0.0)) > 0:
+                dels["local-validator"] = from_micro(to_micro(w["staked_usdc"]))
+            cur_del_m = to_micro(dels.get(val_id, 0.0))
+            if amt_m <= 0 or cur_del_m < amt_m:
                 return self._json({"ok": False, "error": f"Invalid unbond amount for {val_name}."}, 400)
-            new_del = round(max(0.0, cur_del - amt), 6)
-            if new_del <= 0.000001:
+            try:
+                node_st = parse_kv(tcp_rpc("STATUS"))
+            except Exception:
+                node_st = {}
+            cur_ep = int(node_st.get("EPOCH", "0") or "0")
+            cur_h = int(node_st.get("HEIGHT", "0") or "0")
+            unlock_ep = cur_ep + UNBONDING_EPOCHS
+            new_del_m = cur_del_m - amt_m
+            if new_del_m == 0:
                 dels.pop(val_id, None)
             else:
-                dels[val_id] = new_del
-            w["staked_usdc"] = round(sum(float(v) for v in dels.values()), 6)
-            w["usdc_balance"] = round(w["usdc_balance"] + amt, 6)
+                dels[val_id] = from_micro(new_del_m)
+            w["staked_usdc"] = from_micro(sum(to_micro(v) for v in dels.values()))
+            ub_id = "ub_" + secrets.token_hex(8)
+            ub_entry = {
+                "id": ub_id,
+                "validator_id": val_id,
+                "validator_name": val_name,
+                "amount_micro": amt_m,
+                "amount_usdc": amt,
+                "start_epoch": cur_ep,
+                "unlock_epoch": unlock_ep,
+                "remaining_epochs": UNBONDING_EPOCHS,
+                "start_height": cur_h,
+                "status": "unbonding",
+            }
+            w.setdefault("unbonding_entries", []).insert(0, ub_entry)
+            w["unbonding_usdc"] = from_micro(sum(int(x.get("amount_micro", 0)) for x in w["unbonding_entries"]))
+            append_wallet_journal(aid, ub_id, "unbond_lock", 0, -amt_m, height=cur_h, epoch=cur_ep, meta={"validator_id": val_id, "unlock_epoch": unlock_ep})
             w["history"].insert(0, {
                 "time": time.strftime("%H:%M:%S"),
                 "kind": "unstake",
                 "amount_usdc": amt,
-                "target": f"Unbonded from {val_name}",
-                "height": 0,
-                "status": "Unbonded (10 epochs)",
+                "target": f"Unbonding from {val_name}",
+                "height": cur_h,
+                "status": f"Unbonding (unlocks epoch #{unlock_ep})",
             })
             save_active_wallet(aid, w, st)
             _, cfg_cur = load_node_config()
             register_self_on_peers(cfg_cur)
-            add_event(f"POS UNDELEGATE -{amt} USDC <- {val_name}")
-            self._json({"ok": True, "usdc_balance": w["usdc_balance"], "staked_usdc": w["staked_usdc"], "delegations": dels})
+            add_event(f"POS UNBOND LOCK -{amt} USDC <- {val_name} (unlocks epoch #{unlock_ep})")
+            self._json({
+                "ok": True,
+                "usdc_balance": w["usdc_balance"],
+                "staked_usdc": w["staked_usdc"],
+                "unbonding_usdc": w["unbonding_usdc"],
+                "unbonding_entry": ub_entry,
+                "delegations": dels,
+            })
         elif parsed.path == "/api/wallet/claim":
             aid, w, st = get_active_wallet()
             try:
                 node = parse_kv(tcp_rpc("STATUS"))
             except Exception:
                 node = {}
-            rew = round(max(0.0, float(w.get("fee_pool_usdc", 0.0))), 6)
-            if rew <= 0:
+            rew_m = to_micro(w.get("fee_pool_usdc", 0.0))
+            rew = from_micro(rew_m)
+            if rew_m <= 0:
                 return self._json({"ok": False, "error": "No claimable USDC fee rewards yet."}, 400)
             w["fee_pool_usdc"] = 0.0
-            w["usdc_balance"] = round(w["usdc_balance"] + rew, 6)
-            w["claimed_rewards_usdc"] = round(float(w.get("claimed_rewards_usdc", 0.0)) + rew, 6)
+            w["usdc_balance"] = from_micro(to_micro(w["usdc_balance"]) + rew_m)
+            w["claimed_rewards_usdc"] = from_micro(to_micro(w.get("claimed_rewards_usdc", 0.0)) + rew_m)
+            append_wallet_journal(aid, f"claim_{int(time.time())}_{rew_m}", "claim", 0, rew_m, height=int(node.get("HEIGHT", "0")), epoch=int(node.get("EPOCH", "0")))
             w["history"].insert(0, {
                 "time": time.strftime("%H:%M:%S"),
                 "kind": "claim",
