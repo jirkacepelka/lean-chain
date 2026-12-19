@@ -458,7 +458,27 @@ header .wrap.bar nav{margin-right:auto}
 .valRight{display:flex;align-items:center;gap:18px;flex:none;text-align:right}
 .valPower{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
 .walletGate{max-width:460px;margin:28px auto;padding:28px;gap:18px}
-.walletHero{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:8px 0 22px;border-bottom:1px solid var(--line)}
+.walletHero{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:6px 0 8px;border:0}
+.walletHistory{border-top:0 !important;padding-top:8px !important}
+.openSection{background:transparent;border:0;padding:8px 0 0;border-radius:0}
+.wPillWrap{position:relative;display:inline-flex;align-items:stretch;border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:visible}
+.wPillMain{display:flex;align-items:center;gap:9px;padding:6px 11px;background:none;border:0;color:var(--ink);cursor:pointer;text-align:left;border-radius:12px 0 0 12px}
+.wPillMain:hover,.wPillDrop:hover{background:var(--bg)}
+.wPillIcon{width:24px;height:24px;border-radius:7px;background:var(--mint);color:var(--jade);display:grid;place-items:center;flex:none}
+.wPillIcon svg{width:14px;height:14px}
+.wPillName{font-size:13px;font-weight:700;line-height:1.15;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wPillAddr{font-size:11px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.15}
+.wPillDrop{display:grid;place-items:center;padding:0 10px;background:none;border:0;border-left:1px solid var(--line);color:var(--muted);cursor:pointer;border-radius:0 12px 12px 0}
+.wPop{position:absolute;right:0;top:calc(100% + 8px);width:268px;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:10px;box-shadow:0 18px 44px rgba(0,0,0,.45);z-index:80;display:flex;flex-direction:column;gap:4px}
+.wPop[hidden]{display:none}
+.wPopAcc{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;border-radius:10px;background:none;border:0;color:var(--ink);cursor:pointer;text-align:left;width:100%}
+.wPopAcc:hover{background:var(--bg)}
+.wPopAdd{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);color:var(--ink);font-weight:600;font-size:13px;cursor:pointer;margin:4px 0}
+.wPopAdd:hover{border-color:var(--jade)}
+.wPopSep{height:1px;background:var(--line);margin:6px 2px}
+.wPopItem{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;background:none;border:0;color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;text-decoration:none;width:100%;text-align:left}
+.wPopItem:hover{background:var(--bg)}
+.wPopItem svg{width:15px;height:15px;color:var(--muted)}
 .walletHero .big{font-size:clamp(32px,4.5vw,44px);font-weight:700;letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:10px}
 .walletHero .big small{font-size:16px;font-weight:600;color:var(--muted);letter-spacing:0}
 .walletStrip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -497,8 +517,8 @@ header .wrap.bar nav{margin-right:auto}
 <div id="demo" hidden>Offline demo mode · Do not use real keys.</div>
 <header><div class="wrap bar">
 <a class="brand" href="#node"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#299a7a"/><path d="M6 10l10 6 10-6M6 16l10 6 10-6M16 5v25" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>LeanChain</a>
-<nav aria-label="Main navigation"><a href="#node" id="navNode" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a><a href="#wallet" data-icon="wallet">Wallet</a></nav>
-<div class="actions"><span class="network tag">Arbitrum Sepolia · L3</span><button class="ghost" id="theme" aria-label="Toggle theme" title="Toggle theme"></button><a class="button ghost" id="navSettings" href="#settings" data-icon="settings" aria-label="Node Settings"><span>Node Settings</span></a></div>
+<nav aria-label="Main navigation"><a href="#node" id="navNode" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a></nav>
+<div class="actions"><a class="button ghost" id="navSettings" href="#settings" data-icon="settings" aria-label="Node Settings"><span>Node Settings</span></a><button class="ghost" id="theme" aria-label="Toggle theme" title="Toggle theme"></button><div class="wPillWrap" id="walletPillWrap"><button type="button" class="wPillMain" id="wPillMain" title="Open Wallet"><span class="wPillIcon" id="wPillIcon"></span><span><div class="wPillName" id="wPillName">Account 1</div><div class="wPillAddr" id="wPillAddr">0zk…</div></span></button><button type="button" class="wPillDrop" id="wPillDrop" aria-label="Switch wallet account">▾</button><div class="wPop" id="wPop" hidden></div></div></div>
 </div></header>
 <main class="wrap">
 <div class="between title"><div><h1 id="title"></h1><p id="subtitle"></p></div><div class="row"><span class="tag">USDC PoS</span><span id="live" class="tag">Connecting…</span></div></div>
@@ -2974,7 +2994,7 @@ function sample(id,label,val,unit,color,record){
  html(id,`<div><small>${esc(label)}</small><b>${num(val)} ${unit}</b></div><svg aria-hidden="true" viewBox="0 0 160 50" preserveAspectRatio="none"><defs><linearGradient id="grad${id}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".3"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path d="M0 10H160 M0 26H160 M0 42H160" stroke="#ffffff26" stroke-dasharray="2 4"/>${h.length>1?`<polygon points="2,50 ${points} 158,50" fill="url(#grad${id})"/><polyline points="${points}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`:''}</svg>`)
 }
 const resources=`<section class="card pine resources"><div class="between"><h2>Node Resources</h2><small>Last 30s</small></div><div class="resource" id="cpu"></div><div class="resource" id="ram"></div><div class="resource" id="disk"></div></section>`
-const events='<section class="card"><div class="between"><h2>Node Events</h2><div class="row"><small id="ver"></small><button class="tiny" id="checkRelease">Check Release</button></div></div><div id="events" class="logs"></div></section>'
+const events='<section class="openSection stack"><div class="between"><h2>Node Events</h2><div class="row"><small id="ver"></small><button class="tiny" id="checkRelease">Check Release</button></div></div><div id="events" class="logs"></div></section>'
 function validator(){
  view.innerHTML=`<section class="kpis">
  ${kpi('chain','Chain Height','',true)}
@@ -2997,7 +3017,7 @@ const VAL_COLORS=['#7c5cff','#e85d75','#299a7a','#e59a24','#3b82f6','#c026d3','#
 function valColor(name){let h=0;for(const ch of String(name||''))h=(h*31+ch.charCodeAt(0))%VAL_COLORS.length;return VAL_COLORS[Math.abs(h)%VAL_COLORS.length]}
 let cachedValidators=[]
 function nodes(){
- view.innerHTML=`<section class="card stack">
+ view.innerHTML=`<section class="openSection stack">
  <div class="valBar"><div class="row"><h2 style="margin:0">All validators</h2><small class="muted" id="valCount">0 bonded</small></div>
  <input type="search" id="valSearch" class="valSearch" placeholder="Search validators…" aria-label="Search validators"></div>
  <div class="between" style="padding:0 16px;font-size:12px;color:var(--muted)"><span>Validator</span><span>Voting Power</span></div>
@@ -3123,7 +3143,7 @@ function pauseFeed(on){
 function blockPage(all){
  view.innerHTML=(all?'':`<div class="kpis">${kpi('tvl','Escrow TVL','Arbitrum Sepolia',true)}${kpi('txCount','Private Transactions','Black-Box total')}${kpi('blockTime','Block Time','L3 Validium')}${kpi('bft','BFT Finality','Latest finalized block')}</div>
  <section class="card pine stack"><div class="between"><h2>Transactions per Block</h2><div class="legend"><i></i>Finalized <i></i>Pending</div></div><div class="chart" id="bars"></div><div class="between"><small id="txSum"></small><b id="latest"></b></div></section>`)+
- `<section class="card stack"><div class="between"><h2>${all?'Blocks':'Latest 10 Blocks'}</h2><div class="row"><small id="feed"></small>${all?'':'<a href="#explorer/blocks">All blocks →</a>'}</div></div>
+ `<section class="openSection stack"><div class="between"><h2>${all?'Blocks':'Latest 10 Blocks'}</h2><div class="row"><small id="feed"></small>${all?'':'<a href="#explorer/blocks">All blocks →</a>'}</div></div>
  ${all?'<div class="tools"><input type="search" id="query" placeholder="Height or state root" aria-label="Search latest 25 blocks"><select id="finality" aria-label="Finality filter"><option value="">All blocks</option><option value="true">Finalized</option><option value="false">Pending</option></select><button class="primary" id="pause">Pause</button></div>':''}
  <div class="scroll"><table><thead><tr><th>Block</th><th class="wide">Time</th><th>TX</th><th>BFT Finality</th><th class="wide">State Root</th></tr></thead><tbody id="blockRows"></tbody></table></div></section>`
  if(all){
@@ -3172,7 +3192,7 @@ document.addEventListener('pointerdown',e=>{if(e.target.closest('#bars,#blockRow
 // Explorer & Private TX Viewer
 const viewerLink=id=>'#explorer/tx/'+encodeURIComponent(id)
 function transactions(){
- view.innerHTML=`<section class="card stack"><div class="between"><h2>Black-Box Transactions</h2><small>Latest 25 records</small></div>
+ view.innerHTML=`<section class="openSection stack"><div class="between"><h2>Black-Box Transactions</h2><small>Latest 25 records</small></div>
  <form id="lookup" class="tools"><input type="search" required aria-label="Transaction identifier" placeholder="Transaction ID, nullifier, or commitment" autocomplete="off"><button class="primary">Lookup</button></form>
  <div id="formError" class="notice error"></div><div class="scroll"><table><thead><tr><th>Transaction ID</th><th>Block</th><th class="wide">Time</th><th class="wide">Commitment</th><th>Fee</th></tr></thead><tbody id="txRows"></tbody></table></div></section>`
  $('lookup').onsubmit=e=>{
@@ -3237,7 +3257,7 @@ async function viewer(id){
 }
 function settlements(){
  view.innerHTML=`<div class="kpis">${kpi('sOnchain','Settled Height','Arbitrum Sepolia',true)}${kpi('sEscrow','Escrow TVL','1:1 USDC backing')}${kpi('sCadence','Batch Cadence','')}${kpi('sCount','Settled Batches','Validium history')}</div>
- <section class="card stack"><div class="between"><h2>Arbitrum Sepolia Settlement History</h2><span id="sRollupLink"></span></div>
+ <section class="openSection stack"><div class="between"><h2>Arbitrum Sepolia Settlement History</h2><span id="sRollupLink"></span></div>
  <div class="scroll"><table><thead><tr><th>L3 Height</th><th>Arbitrum Block</th><th>State Root</th><th>Commitment Root</th><th>Transaction</th></tr></thead><tbody id="settlementRows"></tbody></table></div></section>`
 }
 function drawSettlements(s){
@@ -3369,9 +3389,13 @@ async function claimCctpWithdraw(w,btn){
  toast('USDC claimed on '+c.name)
  refreshWallet()
 }
-const dismissedCctp=new Set(JSON.parse(sessionStorage.getItem('lc_cctp_dismissed')||'[]'))
-let activeModalTransfer=null,lastDockHtml=''
-function dismissCctp(id){dismissedCctp.add(id);lastDockHtml='';try{sessionStorage.setItem('lc_cctp_dismissed',JSON.stringify([...dismissedCctp].slice(-40)))}catch{};if(wallet)renderCctpDock(wallet);else{const d=$('cctpDock');if(d)d.hidden=true}}
+const dismissedCctp=new Set(JSON.parse(localStorage.getItem('lc_cctp_dismissed_v2')||'[]'))
+let activeModalTransfer=null,lastDockHtml='',lastWalletData=null,dockBaselineReady=false
+function saveDismissed(){try{localStorage.setItem('lc_cctp_dismissed_v2',JSON.stringify([...dismissedCctp].slice(-120)))}catch{}}
+function dismissCctp(id){
+ dismissedCctp.add(id);lastDockHtml='';saveDismissed()
+ if(lastWalletData)renderCctpDock(lastWalletData)
+}
 function showProgressModal(title,subtitle,pct,steps,linksHtml){
  activeModalTransfer={title,subtitle,pct,steps,linksHtml}
  panel(title,`<div class="stack">
@@ -3384,21 +3408,67 @@ function showProgressModal(title,subtitle,pct,steps,linksHtml){
  </div>`)
  $('minimizeProgress').onclick=()=>modal.close()
 }
+function updateWalletPill(w){
+ if(!w)return
+ lastWalletData=w
+ const iconEl=$('wPillIcon');if(iconEl&&!iconEl.innerHTML)iconEl.innerHTML=icon('wallet')
+ const name=(w.account_name||'Account 1').replace(/\s*\(Default\)$/i,'')
+ set('wPillName',name)
+ set('wPillAddr',short(w.shielded_address||'0zk…'))
+ const pop=$('wPop');if(!pop)return
+ const accs=Array.isArray(w.accounts)&&w.accounts.length?w.accounts:[{id:'default',name:'Account 1',shielded_address:w.shielded_address||''}]
+ pop.innerHTML=`${accs.map(a=>`<button type="button" class="wPopAcc" data-sw-acc="${esc(a.id)}">
+   <span class="row" style="gap:9px;min-width:0"><span class="wPillIcon">${icon('wallet')}</span><span><div class="wPillName">${esc(a.name.replace(/\s*\(Default\)$/i,''))}</div><div class="wPillAddr">${esc(short(a.shielded_address))}</div></span></span>
+   ${a.id===w.active_account_id?'<span style="color:var(--jade);font-weight:700">✓</span>':''}
+  </button>`).join('')}
+  <button type="button" class="wPopAdd" id="wPopAddBtn">+ Add</button>
+  <div class="wPopSep"></div>
+  <a href="#wallet" class="wPopItem" id="wPopOpenWallet">${icon('wallet')}<span>Wallet</span></a>
+  <button type="button" class="wPopItem" id="wPopSeed">${icon('key')}<span>12-Word Seed</span></button>
+  <button type="button" class="wPopItem" id="wPopVk">${icon('stateless_verify')}<span>Viewing Key</span></button>`
+ pop.querySelectorAll('[data-sw-acc]').forEach(b=>b.onclick=async()=>{
+  pop.hidden=true
+  try{await api('wallet/accounts/switch',{account_id:b.dataset.swAcc});const nw=await api('wallet');updateWalletPill(nw);if(route==='wallet')refreshWallet()}catch(e){toast(e.message)}
+ })
+ $('wPopAddBtn').onclick=()=>{pop.hidden=true;openAddAccountModal()}
+ $('wPopOpenWallet').onclick=()=>{pop.hidden=true}
+ $('wPopSeed').onclick=()=>{pop.hidden=true;openSeedBackup()}
+ $('wPopVk').onclick=()=>{
+  pop.hidden=true
+  panel('Master Viewing Key',`<p>This key decrypts private details for all transactions in the active account.</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>To share a single payment, generate a single-TX Viewing Key inside that transaction's detail view.</span></div>`)
+  $('master').value=lastWalletData?.viewing_key||''
+ }
+}
+if($('wPillMain'))$('wPillMain').onclick=()=>{if($('wPop'))$('wPop').hidden=true;location.hash='#wallet'}
+if($('wPillDrop'))$('wPillDrop').onclick=e=>{e.stopPropagation();const p=$('wPop');if(p)p.hidden=!p.hidden}
+document.addEventListener('click',e=>{const p=$('wPop');if(p&&!p.hidden&&!e.target.closest('#walletPillWrap'))p.hidden=true})
+
 function renderCctpDock(w){
  const dock=$('cctpDock');if(!dock||!w)return
+ lastWalletData=w
+ updateWalletPill(w)
+ // On first load, silently baseline all ALREADY-completed historical transfers so old TXs never flood the corner!
+ if(!dockBaselineReady){
+  dockBaselineReady=true
+  let added=false
+  for(const inc of (w.incoming_transfers||[])){const id='inc:'+(inc.tx_id||inc.time+'_'+inc.amount_usdc);if(!dismissedCctp.has(id)){dismissedCctp.add(id);added=true}}
+  for(const d of (w.cctp_deposits||[])){if(d.status==='completed'){const id='dep:'+d.tx_hash;if(!dismissedCctp.has(id)){dismissedCctp.add(id);added=true}}}
+  for(const x of (w.cctp_withdrawals||[])){if(x.cctp_status==='completed'){const id='wd:'+(x.nullifier||x.cctp_burn_tx||x.time);if(!dismissedCctp.has(id)){dismissedCctp.add(id);added=true}}}
+  if(added)saveDismissed()
+ }
  const cards=[]
  const claimMap=[]
- // 1. Incoming 0zk transfer notifications
+ // 1. Newly arrived incoming 0zk transfer notifications
  for(const inc of (w.incoming_transfers||[]).slice(0,2)){
   const id='inc:'+(inc.tx_id||inc.time+'_'+inc.amount_usdc)
   if(dismissedCctp.has(id))continue
   cards.push(`<div class="cctpCard">
-   <div class="cctpHead"><span><i class="cctpDot done"></i>Received +${cash(inc.amount_usdc)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Dismiss">×</button></div>
+   <div class="cctpHead"><span><i class="cctpDot done"></i>Received +${cash(inc.amount_usdc)}</span><button class="cctpClose" data-dismiss="${esc(id)}" title="Hide">×</button></div>
    <div class="cctpBar"><div class="cctpFill done" style="width:100%"></div></div>
    <div class="cctpLinks"><small class="muted">${esc(inc.memo||'Private 0zk transfer')} · ${esc(inc.time)}</small>${inc.tx_id?`<a href="${esc(viewerLink(inc.tx_id))}">View TX ↗</a>`:''}</div>
   </div>`)
  }
- // 2. Active & recent CCTP deposits
+ // 2. Active & newly completed CCTP deposits
  for(const d of (w.cctp_deposits||[]).slice(0,3)){
   const id='dep:'+d.tx_hash
   if(dismissedCctp.has(id))continue
@@ -3413,7 +3483,7 @@ function renderCctpDock(w){
     ${d.arb_escrow_tx?`<a target="_blank" rel="noopener noreferrer" href="https://sepolia.arbiscan.io/tx/${esc(d.arb_escrow_tx)}">Arbiscan ↗</a>`:`<small class="muted">${done?'Credited 1:1':'Waiting for Circle…'}</small>`}
    </div></div>`)
  }
- // 3. Active & recent CCTP withdrawals
+ // 3. Active & newly completed CCTP withdrawals
  for(const x of (w.cctp_withdrawals||[]).slice(0,3)){
   if(!x.dest_chain||x.dest_chain==='arbitrum-sepolia')continue
   const id='wd:'+(x.nullifier||x.cctp_burn_tx||x.time)
@@ -3446,11 +3516,11 @@ function renderSeedGrid(mnemonic){
  return `<div class="seedGrid">${words.map((w,i)=>`<span class="seedWord"><i>${i+1}.</i>${esc(w)}</span>`).join('')}</div>`
 }
 function openSeedBackup(){
- action($('seedBtn'),async()=>{
+ action($('seedBtn')||$('wPopSeed'),async()=>{
   const d=await api('wallet/accounts/reveal-seed',{})
   panel('12-Word Recovery Seed',`<p class="muted">Account: <strong>${esc(d.name)}</strong>. Write these 12 words down and store them offline. Anyone with this phrase can control this shielded account.</p>${renderSeedGrid(d.mnemonic)}<div class="row"><button class="primary" data-copy="${esc(d.mnemonic)}">${icon('copy')}Copy 12 Words</button><button id="closeSeed">Done</button></div>`)
   $('closeSeed').onclick=()=>modal.close()
- },'walletIssue')
+ },'alert')
 }
 function openAddAccountModal(){
  panel('Add Wallet Account',`<div class="bridgeTabs"><button type="button" id="tabGenSeed" aria-pressed="true">Create New (12-Word Seed)</button><button type="button" id="tabImpSeed" aria-pressed="false">Import 12-Word Seed</button></div>
@@ -3488,7 +3558,7 @@ function walletPage(){
  view.innerHTML=`<div class="notice error" id="walletIssue"></div>
  <div id="walletBody" hidden>
  <div class="between walletHead">
-  <div class="identity"><span class="avatar">${icon('wallet')}</span><div><div class="row"><select id="accountSwitch" class="acctSelect" aria-label="Switch account"></select><button class="tiny" id="addAccBtn">+ Account</button></div><div id="address" class="row" style="margin-top:4px"></div></div></div>
+  <div class="identity"><span class="avatar">${icon('wallet')}</span><div><h1 id="walletNameHeading">Wallet</h1><div id="address" class="row" style="margin-top:4px"></div></div></div>
   <div class="row"><button class="ghost" id="seedBtn">${icon('key')}12-Word Seed</button><button class="ghost" id="masterOpen">${icon('stateless_verify')}Viewing Key</button></div>
  </div>
  <div class="walletHero">
@@ -3506,13 +3576,6 @@ function walletPage(){
  $('filterHistory').onchange=renderHistory
  $('receive').onclick=receiveFunds
  $('seedBtn').onclick=openSeedBackup
- $('addAccBtn').onclick=openAddAccountModal
- $('accountSwitch').onchange=async e=>{
-  try{
-   await api('wallet/accounts/switch',{account_id:e.target.value})
-   await refreshWallet()
-  }catch(err){set('walletIssue',err.message)}
- }
  $('masterOpen').onclick=()=>{
  panel('Master Viewing Key',`<p>This key decrypts private details for all transactions in the active account.</p>${secret('master','Viewing Key')}<div class="keyNote">${icon('stateless_verify')}<span>To share a single payment with an auditor, generate a single-TX Viewing Key inside that transaction's detail view.</span></div>`)
  $('master').value=activeViewingKey()
@@ -3564,10 +3627,7 @@ async function refreshWallet(){
  $('claim').disabled=!(w.pending_rewards_usdc>0)||writeBusy
  $('masterOpen').disabled=!activeViewingKey()
  $('receive').disabled=!activeShielded()
- const accSel=$('accountSwitch')
- if(accSel&&Array.isArray(w.accounts)){
-  accSel.innerHTML=w.accounts.map(a=>`<option value="${esc(a.id)}" ${a.id===w.active_account_id?'selected':''}>${esc(a.name)} (${num(a.usdc_balance,2)} USDC)</option>`).join('')
- }
+ if($('walletNameHeading'))set('walletNameHeading',(w.account_name||'Account 1').replace(/\s*\(Default\)$/i,''))
  const sh=activeShielded()
  html('address',`<span class="mono" title="${esc(sh)}">${esc(short(sh))}</span>${copyBtn(sh)}`)
  renderCctpDock(w)

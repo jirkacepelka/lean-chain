@@ -876,7 +876,7 @@ def find_leanchain_pid():
             if entry.isdigit():
                 try:
                     with open(f"/proc/{entry}/comm", "r") as f:
-                        if f.read().strip() == "leanchain":
+                        if "leancha" in f.read().strip():
                             return int(entry)
                 except OSError:
                     continue
