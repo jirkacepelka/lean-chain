@@ -461,24 +461,25 @@ header .wrap.bar nav{margin-right:auto}
 .walletHero{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:6px 0 8px;border:0}
 .walletHistory{border-top:0 !important;padding-top:8px !important}
 .openSection{background:transparent;border:0;padding:8px 0 0;border-radius:0}
-.wPillWrap{position:relative;display:inline-flex;align-items:stretch;border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:visible}
-.wPillMain{display:flex;align-items:center;gap:9px;padding:6px 11px;background:none;border:0;color:var(--ink);cursor:pointer;text-align:left;border-radius:12px 0 0 12px}
-.wPillMain:hover,.wPillDrop:hover{background:var(--bg)}
-.wPillIcon{width:24px;height:24px;border-radius:7px;background:var(--mint);color:var(--jade);display:grid;place-items:center;flex:none}
-.wPillIcon svg{width:14px;height:14px}
-.wPillName{font-size:13px;font-weight:700;line-height:1.15;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wPillAddr{font-size:11px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.15}
-.wPillDrop{display:grid;place-items:center;padding:0 10px;background:none;border:0;border-left:1px solid var(--line);color:var(--muted);cursor:pointer;border-radius:0 12px 12px 0}
-.wPop{position:absolute;right:0;top:calc(100% + 8px);width:268px;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:10px;box-shadow:0 18px 44px rgba(0,0,0,.45);z-index:80;display:flex;flex-direction:column;gap:4px}
-.wPop[hidden]{display:none}
-.wPopAcc{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;border-radius:10px;background:none;border:0;color:var(--ink);cursor:pointer;text-align:left;width:100%}
-.wPopAcc:hover{background:var(--bg)}
-.wPopAdd{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);color:var(--ink);font-weight:600;font-size:13px;cursor:pointer;margin:4px 0}
-.wPopAdd:hover{border-color:var(--jade)}
-.wPopSep{height:1px;background:var(--line);margin:6px 2px}
-.wPopItem{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;background:none;border:0;color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;text-decoration:none;width:100%;text-align:left}
-.wPopItem:hover{background:var(--bg)}
-.wPopItem svg{width:15px;height:15px;color:var(--muted)}
+.wPillWrap{position:relative;display:inline-flex;align-items:stretch;border:1px solid var(--line);border-radius:11px;background:var(--paper);overflow:visible}
+#walletPillWrap .wPillMain{display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:6px 12px 6px 10px;background:transparent;border:0;color:var(--ink);cursor:pointer;text-align:left;border-radius:10px 0 0 10px;font-size:13px}
+#walletPillWrap .wPillMain:hover,#walletPillWrap .wPillDrop:hover{background:var(--soft)}
+#walletPillWrap .wPillIcon{width:26px;height:26px;border-radius:8px;background:var(--mint);color:var(--jade);display:grid;place-items:center;flex:none}
+#walletPillWrap .wPillIcon svg{width:14px;height:14px}
+#walletPillWrap .wPillName{font-size:13px;font-weight:700;line-height:1.15;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+#walletPillWrap .wPillAddr{font-size:11px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.2}
+#walletPillWrap .wPillDrop{display:grid;place-items:center;padding:0 11px;background:transparent;border:0;border-left:1px solid var(--line);color:var(--muted);cursor:pointer;border-radius:0 10px 10px 0;font-size:12px;min-width:34px;outline:none}
+#walletPillWrap .wPillDrop:focus-visible{box-shadow:inset 0 0 0 1.5px var(--jade)}
+#walletPillWrap .wPop{position:absolute;right:0;top:calc(100% + 8px);width:252px;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 18px 44px rgba(0,0,0,.48);z-index:80;display:flex;flex-direction:column;gap:2px}
+#walletPillWrap .wPop[hidden]{display:none}
+#walletPillWrap .wPopAcc{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:9px;background:transparent;border:0;color:var(--ink);cursor:pointer;text-align:left;width:100%;font-size:13px}
+#walletPillWrap .wPopAcc:hover{background:var(--soft)}
+#walletPillWrap .wPopAdd{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:9px 12px;border-radius:9px;background:var(--soft);border:1px solid transparent;color:var(--ink);font-weight:600;font-size:13px;cursor:pointer;margin:4px 0;width:100%;text-align:left}
+#walletPillWrap .wPopAdd:hover{border-color:var(--line);background:var(--bg)}
+#walletPillWrap .wPopSep{height:1px;background:var(--line);margin:6px 4px}
+#walletPillWrap .wPopItem{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:9px 10px;border-radius:9px;background:transparent;border:0;color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;text-decoration:none;width:100%;text-align:left;box-shadow:none}
+#walletPillWrap .wPopItem:hover,#walletPillWrap .wPopItem[aria-current]{background:var(--soft);color:var(--ink);box-shadow:none}
+#walletPillWrap .wPopItem .icon,#walletPillWrap .wPopItem svg{order:0;width:16px;height:16px;color:var(--muted);background:transparent;padding:0;border-radius:0;flex:none}
 .walletHero .big{font-size:clamp(32px,4.5vw,44px);font-weight:700;letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:10px}
 .walletHero .big small{font-size:16px;font-weight:600;color:var(--muted);letter-spacing:0}
 .walletStrip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -518,7 +519,7 @@ header .wrap.bar nav{margin-right:auto}
 <header><div class="wrap bar">
 <a class="brand" href="#node"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#299a7a"/><path d="M6 10l10 6 10-6M6 16l10 6 10-6M16 5v25" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>LeanChain</a>
 <nav aria-label="Main navigation"><a href="#node" id="navNode" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a></nav>
-<div class="actions"><a class="button ghost" id="navSettings" href="#settings" data-icon="settings" aria-label="Node Settings"><span>Node Settings</span></a><button class="ghost" id="theme" aria-label="Toggle theme" title="Toggle theme"></button><div class="wPillWrap" id="walletPillWrap"><button type="button" class="wPillMain" id="wPillMain" title="Open Wallet"><span class="wPillIcon" id="wPillIcon"></span><span><div class="wPillName" id="wPillName">Account 1</div><div class="wPillAddr" id="wPillAddr">0zk…</div></span></button><button type="button" class="wPillDrop" id="wPillDrop" aria-label="Switch wallet account">▾</button><div class="wPop" id="wPop" hidden></div></div></div>
+<div class="actions"><a class="button ghost" id="navSettings" href="#settings" data-icon="settings" aria-label="Node Settings"><span>Node Settings</span></a><button class="ghost" id="theme" aria-label="Toggle theme" title="Toggle theme"></button><div class="wPillWrap" id="walletPillWrap"><button type="button" class="wPillMain" id="wPillMain" title="Open Wallet"><span class="wPillIcon" id="wPillIcon"></span><span><div class="wPillName" id="wPillName">Account 1</div><div class="wPillAddr" id="wPillAddr">0zk…</div></span></button><button type="button" class="wPillDrop" id="wPillDrop" aria-label="Switch wallet account"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></button><div class="wPop" id="wPop" hidden></div></div></div>
 </div></header>
 <main class="wrap">
 <div class="between title"><div><h1 id="title"></h1><p id="subtitle"></p></div><div class="row"><span class="tag">USDC PoS</span><span id="live" class="tag">Connecting…</span></div></div>
@@ -3419,9 +3420,9 @@ function updateWalletPill(w){
  const accs=Array.isArray(w.accounts)&&w.accounts.length?w.accounts:[{id:'default',name:'Account 1',shielded_address:w.shielded_address||''}]
  pop.innerHTML=`${accs.map(a=>`<button type="button" class="wPopAcc" data-sw-acc="${esc(a.id)}">
    <span class="row" style="gap:9px;min-width:0"><span class="wPillIcon">${icon('wallet')}</span><span><div class="wPillName">${esc(a.name.replace(/\s*\(Default\)$/i,''))}</div><div class="wPillAddr">${esc(short(a.shielded_address))}</div></span></span>
-   ${a.id===w.active_account_id?'<span style="color:var(--jade);font-weight:700">✓</span>':''}
+   ${(a.id===w.active_account_id||(!w.active_account_id&&accs.length===1))?'<span style="color:var(--jade);font-weight:700">✓</span>':''}
   </button>`).join('')}
-  <button type="button" class="wPopAdd" id="wPopAddBtn">+ Add</button>
+  <button type="button" class="wPopAdd" id="wPopAddBtn"><span style="font-size:16px;line-height:1;color:var(--muted)">+</span><span>Add</span></button>
   <div class="wPopSep"></div>
   <a href="#wallet" class="wPopItem" id="wPopOpenWallet">${icon('wallet')}<span>Wallet</span></a>
   <button type="button" class="wPopItem" id="wPopSeed">${icon('key')}<span>12-Word Seed</span></button>
@@ -3939,49 +3940,63 @@ function operation(op,preselectValId){
 }
 
 
-// Node Settings & 1-Click Onboarding (3 simplified roles · zero unnecessary restarts)
-const PROFILES={
- light:{label:'Light Node (Explorer & Wallet)',desc:'0 keys, ~30 MB RAM, syncs headers from peer instantly',roles:{build_blocks:false,archive_data:false,light_rpc:true},l3:false},
- archive:{label:'Archive Node',desc:'Encrypted note archive + Proof of Storage + Public Light RPC',roles:{build_blocks:false,archive_data:true,light_rpc:true},l3:false},
- validator:{label:'Validator & Sequencer',desc:'Builds/verifies 50 ms blocks, settles proofs to Arbitrum, earns 80% of TX fees',roles:{build_blocks:true,archive_data:false,light_rpc:true},l3:true},
- full:{label:'Full Node (All-in-One)',desc:'Validator & Sequencer + Archive Node + Public Light RPC (Recommended)',roles:{build_blocks:true,archive_data:true,light_rpc:true},l3:true}
+// Node Settings: User vs Node + Node Archetypes + 4 Modular Components (Arbitrum settlement optional!)
+const ARCHETYPES=[
+ {id:'verifier_archive',label:'Verifier & Archive',badge:'No Arbitrum ETH',roles:{build_blocks:true,prove_batches:false,archive_data:true,light_rpc:true},tags:['Validator & Sequencer','Archive & Storage','Public Light RPC']},
+ {id:'full_l3',label:'L3 Full Node',badge:'All Components',roles:{build_blocks:true,prove_batches:true,archive_data:true,light_rpc:true},tags:['Validator & Sequencer','Arbitrum L3 Relayer','Archive & Storage','Public Light RPC']},
+ {id:'archive_rpc',label:'Archive & RPC',badge:'Storage Only',roles:{build_blocks:false,prove_batches:false,archive_data:true,light_rpc:true},tags:['Archive & Storage','Public Light RPC']},
+ {id:'custom',label:'Custom',badge:'Flexible',roles:null,tags:['Pick any combination of components below']}
+]
+function matchArchetype(r){
+ for(const a of ARCHETYPES){
+  if(!a.roles)continue
+  if(Object.entries(a.roles).every(([k,v])=>Boolean(r[k])===v))return a.id
+ }
+ return 'custom'
 }
 function settings(){
  if(!setup){view.innerHTML='<div class="card">Loading configuration…</div>';return}
  const c=setup.config,l=c.l3,pos=c.pos||{commission_pct:10,min_fee_usdc:0.001},available=setup.available_roles,required='type="number" required min="1" step="1"',addr=`required pattern="${address}"`
- // Clean 2-Choice First-Time Onboarding: User vs Provider
- if(!setup.configured&&!window._showProviderForm){
+ const isUser=c.profile==='user'||c.profile==='light'
+ // Clean 2-Choice First-Time Onboarding: User vs Node
+ if(!setup.configured&&!window._showNodeForm){
   view.innerHTML=`<div class="stack setup" style="max-width:720px;margin:16px auto">
-   <div><h2 style="margin:0 0 6px">Welcome to LeanChain</h2><p class="muted" style="margin:0">Choose how you want to use this instance. You can always switch later.</p></div>
+   <div><h2 style="margin:0 0 6px">Welcome to LeanChain</h2><p class="muted" style="margin:0">Choose whether you want to just use the network or run a node.</p></div>
    <div class="onboardGrid">
     <button type="button" class="onboardCard" id="pickUser">
-     <span class="tag ok" style="align-self:flex-start">Recommended for Users</span>
-     <h3>Use Network (User)</h3>
-     <p>Instant private Wallet (with 12-word recovery seed), Cross-Chain USDC Bridge, Staking, and Explorer. Zero node configuration, zero keys, ~30 MB RAM.</p>
+     <span class="tag ok" style="align-self:flex-start">User</span>
+     <h3>Use Network</h3>
+     <p>Instant private Wallet (12-word recovery seed), Cross-Chain USDC Bridge, Staking, and Explorer. Zero node setup, ~30 MB RAM.</p>
      <strong style="margin-top:auto">Start as User →</strong>
     </button>
-    <button type="button" class="onboardCard" id="pickProvider">
-     <span class="tag" style="align-self:flex-start">Node Operator</span>
-     <h3>Run a Provider Node</h3>
-     <p>Run a Validator & Sequencer, Archive Node, or Public Light RPC. Set your commission, earn real USDC TX fees, and settle proofs to Arbitrum.</p>
-     <strong style="margin-top:auto">Configure Provider Node →</strong>
+    <button type="button" class="onboardCard" id="pickNode">
+     <span class="tag" style="align-self:flex-start">Node</span>
+     <h3>Run a Node</h3>
+     <p>Choose a ready-made archetype (Verifier & Archive, L3 Full Node, Archive & RPC) or combine individual components freely.</p>
+     <strong style="margin-top:auto">Configure Node →</strong>
     </button>
    </div>
    <div class="notice error" id="onboardErr" role="alert"></div>
   </div>`
   $('pickUser').onclick=e=>action(e.currentTarget,async()=>{
-   const payload={node_name:'LeanChain-User',profile:'light',roles:{build_blocks:false,archive_data:false,light_rpc:true},peers:c.peers||[],bloom_mb:256,block_time_ms:50,epoch_blocks:20,l3:{...l,enabled:false}}
+   const payload={node_name:'LeanChain-User',profile:'user',roles:{build_blocks:false,prove_batches:false,archive_data:false,light_rpc:true},peers:c.peers||[],bloom_mb:256,block_time_ms:50,epoch_blocks:20,l3:{...l,enabled:false}}
    const result=await api('setup/apply',payload)
    setup={...setup,...result}
    location.hash='#wallet'
    toast('Ready! Your default wallet is active.')
   },'onboardErr')
-  $('pickProvider').onclick=()=>{window._showProviderForm=true;settings()}
+  $('pickNode').onclick=()=>{window._showNodeForm=true;settings()}
   return
  }
- const curProfile=PROFILES[c.profile]?c.profile:(c.roles?.build_blocks&&c.roles?.archive_data?'full':c.roles?.build_blocks?'validator':c.roles?.archive_data?'archive':'light')
+ const curRoles={build_blocks:Boolean(c.roles?.build_blocks),prove_batches:Boolean(c.roles?.prove_batches&&l.enabled),archive_data:Boolean(c.roles?.archive_data),light_rpc:Boolean(c.roles?.light_rpc)}
+ const curArch=matchArchetype(curRoles)
  let generated=null
  view.innerHTML=`<div class="stack setup">
+ <div class="between card" style="padding:14px 20px">
+  <div><strong>Instance Mode</strong><small class="muted" style="display:block">Switch between lightweight User mode and running a Node.</small></div>
+  <div class="switch"><button type="button" id="modeUser" aria-pressed="${isUser}">User</button><button type="button" id="modeNode" aria-pressed="${!isUser}">Node</button></div>
+ </div>
+
  <form id="liveForm" class="card stack" autocomplete="off">
   <div class="between"><div><h2 style="margin:0">Validator & Network Settings</h2><small class="muted">Applied instantly with zero node restart.</small></div><span class="tag ok">No Restart</span></div>
   <div class="fields">
@@ -3995,42 +4010,68 @@ function settings(){
  </form>
 
  <form id="setupForm" class="card stack" autocomplete="off">
-  <div class="between"><div><h2 style="margin:0">Node Profile & Roles</h2><small class="muted">Pick a preset or toggle the 3 core roles. Changing roles restarts the node (~1s).</small></div><span class="tag">~1s Restart</span></div>
-  <div class="stack tight">
-   ${Object.entries(PROFILES).map(([id,p])=>`<label class="choice"><input type="radio" name="profile" value="${id}" ${curProfile===id?'checked':''}><span><strong>${esc(p.label)}</strong><small>${esc(p.desc)}</small></span><strong>${id==='light'?'0 Keys':id==='full'?'All':'PoS'}</strong></label>`).join('')}
+  <div class="between"><div><h2 style="margin:0">Node Archetype & Components</h2><small class="muted">Pick an archetype or customize the 4 components below. Arbitrum L3 settlement is completely optional.</small></div><span class="tag">~1s Restart</span></div>
+  <div class="onboardGrid" id="archGrid">
+   ${ARCHETYPES.map(a=>`<label class="choice" style="align-items:flex-start"><input type="radio" name="archetype" value="${a.id}" ${curArch===a.id?'checked':''}><span><div class="between"><strong>${esc(a.label)}</strong><small class="tag">${esc(a.badge)}</small></div><small style="margin-top:6px">${a.tags.map(t=>esc(t)).join(' · ')}</small></span></label>`).join('')}
   </div>
-  <h3 style="margin:6px 0 0">Core Roles (3)</h3>
+  <h3 style="margin:8px 0 0">Components</h3>
   <div class="stack tight">
-   ${available.map(r=>`<label class="choice"><input name="role" type="checkbox" value="${esc(r.id)}" ${c.roles[r.id]?'checked':''}><span><strong>${esc(r.label)}</strong><small>${esc(r.desc)}</small></span></label>`).join('')}
+   ${available.map(r=>`<label class="choice"><input name="role" type="checkbox" value="${esc(r.id)}" ${curRoles[r.id]?'checked':''}><span><strong>${esc(r.label)}</strong><small>${esc(r.desc)}</small></span></label>`).join('')}
   </div>
-  <details class="stack tight"><summary style="cursor:pointer;font-weight:600">Keys, Bloom Filter & Arbitrum L3 (Advanced)</summary>
-   <div class="stack" style="margin-top:12px">
-    <div class="row"><button id="generate" type="button">Generate New Keys</button><button type="button" id="ownKey" hidden>Use Existing Key</button></div>
-    <div class="stack" id="generated" hidden>${secret('seed','Validator Ed25519 Seed')}${secret('evmKey','Arbitrum EVM Private Key')}<div><small>EVM Address</small><div id="evmAddress"></div></div></div>
-    <div id="import" class="stack tight">${field('key','Arbitrum EVM Private Key (leave blank to keep saved)','type="password" id="inputKey" placeholder="0x…" pattern="(0x)?[0-9a-fA-F]{64}"')}<div><button type="button" class="tiny" data-reveal="inputKey">Show</button></div></div>
-    <label class="row"><input type="checkbox" name="enabled" ${l.enabled?'checked':''}>Enable Arbitrum Sepolia L3 Settlement</label>
-    <div class="fields">
-     ${field('bloom_mb','Bloom Filter RAM (MB)',required,c.bloom_mb??2048)}
-     ${field('settle_every_blocks','Settle Every (Blocks)',required,l.settle_every_blocks??200)}
-     ${field('rpc_url','Arbitrum RPC URL','required type="url"',l.rpc_url||'https://sepolia-rollup.arbitrum.io/rpc')}
-     ${field('rollup_address','Rollup Escrow Contract',addr,l.rollup_address||ROLLUP)}
-    </div>
-    <input type="hidden" name="block_time_ms" value="${c.block_time_ms??50}">
-    <input type="hidden" name="epoch_blocks" value="${c.epoch_blocks??20}">
-    <input type="hidden" name="usdc_address" value="${esc(l.usdc_address||USDC)}">
+  <div id="arbSection" class="stack tight" ${curRoles.prove_batches?'':'hidden'}>
+   <h3 style="margin:8px 0 0">Arbitrum Sepolia L3 Settlement</h3>
+   <small class="muted">Only required when Arbitrum L3 Settlement Relayer is enabled.</small>
+   <div class="row"><button id="generate" type="button">Generate New Keys</button><button type="button" id="ownKey" hidden>Use Existing Key</button></div>
+   <div class="stack" id="generated" hidden>${secret('seed','Validator Ed25519 Seed')}${secret('evmKey','Arbitrum EVM Private Key')}<div><small>EVM Address</small><div id="evmAddress"></div></div></div>
+   <div id="import" class="stack tight">${field('key','Arbitrum EVM Private Key (leave blank to keep saved)','type="password" id="inputKey" placeholder="0x…" pattern="(0x)?[0-9a-fA-F]{64}"')}<div><button type="button" class="tiny" data-reveal="inputKey">Show</button></div></div>
+   <div class="fields">
+    ${field('settle_every_blocks','Settle Every (Blocks)',required,l.settle_every_blocks??200)}
+    ${field('rpc_url','Arbitrum RPC URL','required type="url"',l.rpc_url||'https://sepolia-rollup.arbitrum.io/rpc')}
+    ${field('rollup_address','Rollup Escrow Contract',addr,l.rollup_address||ROLLUP)}
    </div>
+  </div>
+  <details class="stack tight"><summary style="cursor:pointer;font-weight:600">Advanced Memory (Bloom Filter)</summary>
+   <div class="fields" style="margin-top:10px">${field('bloom_mb','Bloom Filter RAM (MB)',required,c.bloom_mb??2048)}</div>
+   <input type="hidden" name="block_time_ms" value="${c.block_time_ms??50}">
+   <input type="hidden" name="epoch_blocks" value="${c.epoch_blocks??20}">
+   <input type="hidden" name="usdc_address" value="${esc(l.usdc_address||USDC)}">
   </details>
   <div class="notice error" id="formError" role="alert"></div>
-  <div class="row"><button class="primary" type="submit">Apply Roles & Start Node</button></div>
+  <div class="row"><button class="primary" type="submit">Apply Components</button></div>
  </form></div>`
 
  const lf=$('liveForm'),form=$('setupForm'),f=form.elements
- function applyProfile(id){
-  const p=PROFILES[id]||PROFILES.full
-  for(const cb of form.querySelectorAll('[name="role"]'))cb.checked=Boolean(p.roles[cb.value])
-  if(f.enabled)f.enabled.checked=Boolean(p.l3)
+ $('modeUser').onclick=e=>action(e.currentTarget,async()=>{
+  const payload={node_name:lf.elements.node_name.value.trim()||'LeanChain-User',profile:'user',roles:{build_blocks:false,prove_batches:false,archive_data:false,light_rpc:true},peers:c.peers||[],bloom_mb:256,block_time_ms:50,epoch_blocks:20,l3:{...l,enabled:false}}
+  const result=await api('setup/apply',payload)
+  setup={...setup,...result}
+  location.hash='#wallet';toast('Switched to User mode.')
+ },'formError')
+ $('modeNode').onclick=()=>{$('modeNode').setAttribute('aria-pressed','true');$('modeUser').setAttribute('aria-pressed','false')}
+
+ function syncArbVis(){
+  const relCb=form.querySelector('[name="role"][value="prove_batches"]')
+  const on=Boolean(relCb?.checked)
+  $('arbSection').hidden=!on
+  $('arbSection').querySelectorAll('input').forEach(el=>{if(el.name!=='key')el.disabled=!on})
  }
- for(const r of form.querySelectorAll('[name="profile"]'))r.onchange=()=>applyProfile(r.value)
+ function syncArchFromBoxes(){
+  const sel=Object.fromEntries([...form.querySelectorAll('[name="role"]')].map(a=>[a.value,a.checked]))
+  const matched=matchArchetype(sel)
+  const rad=form.querySelector(`[name="archetype"][value="${matched}"]`)
+  if(rad)rad.checked=true
+  syncArbVis()
+ }
+ for(const r of form.querySelectorAll('[name="archetype"]'))r.onchange=()=>{
+  const a=ARCHETYPES.find(x=>x.id===r.value)
+  if(a&&a.roles){
+   for(const cb of form.querySelectorAll('[name="role"]'))cb.checked=Boolean(a.roles[cb.value])
+   syncArbVis()
+  }
+ }
+ for(const cb of form.querySelectorAll('[name="role"]'))cb.onchange=syncArchFromBoxes
+ syncArbVis()
+
  $('ownKey').onclick=()=>{
   generated=null;$('seed').value=$('evmKey').value='';$('evmAddress').replaceChildren()
   $('generated').hidden=$('ownKey').hidden=true;$('import').hidden=$('generate').hidden=false
@@ -4055,18 +4096,18 @@ function settings(){
  }
  form.onsubmit=e=>{
   e.preventDefault();action(e.submitter,async()=>{
-   const prof=[...form.querySelectorAll('[name="profile"]')].find(r=>r.checked)?.value||'full'
    const selected=Object.fromEntries([...form.querySelectorAll('[name="role"]')].map(a=>[a.value,a.checked]))
-   if(!Object.values(selected).some(Boolean))throw Error('Select at least one role.')
+   if(!Object.values(selected).some(Boolean))throw Error('Select at least one component.')
    const key=generated?.evm_private_key||f.key.value.trim()
    const bp=(lf.elements.bootstrap_peer.value||'').trim()
-   const payload={node_name:lf.elements.node_name.value.trim()||c.node_name,profile:prof,roles:selected,pos:{commission_pct:+lf.elements.commission_pct.value,min_fee_usdc:+lf.elements.min_fee_usdc.value},peers:bp?[bp]:(c.peers||[]),bloom_mb:+f.bloom_mb.value,block_time_ms:+f.block_time_ms.value,epoch_blocks:+f.epoch_blocks.value,l3:{enabled:f.enabled.checked,rpc_url:f.rpc_url.value,rollup_address:f.rollup_address.value,usdc_address:f.usdc_address.value,settle_every_blocks:+f.settle_every_blocks.value}}
+   const l3On=Boolean(selected.prove_batches)
+   const payload={node_name:lf.elements.node_name.value.trim()||c.node_name,profile:'node',roles:selected,pos:{commission_pct:+lf.elements.commission_pct.value,min_fee_usdc:+lf.elements.min_fee_usdc.value},peers:bp?[bp]:(c.peers||[]),bloom_mb:+f.bloom_mb.value,block_time_ms:+f.block_time_ms.value,epoch_blocks:+f.epoch_blocks.value,l3:{enabled:l3On,rpc_url:f.rpc_url.value||l.rpc_url,rollup_address:f.rollup_address.value||l.rollup_address||ROLLUP,usdc_address:f.usdc_address.value||USDC,settle_every_blocks:+(f.settle_every_blocks.value||200)}}
    if(key)payload.l3.signer_key=key.startsWith('0x')?key:'0x'+key
    if(generated)payload.validator_seed=generated.validator_seed
    const result=await api('setup/apply',payload)
    setup={...setup,...result}
-   if(form.isConnected)location.hash=prof==='light'?'#explorer':'#node'
-   toast(result.restarted?'Configuration applied — node restarted (~1s).':'Saved live — zero restart!')
+   if(form.isConnected)location.hash='#node'
+   toast(result.restarted?'Components applied — node restarted (~1s).':'Saved live — zero restart!')
   },'formError')
  }
 }
@@ -4095,7 +4136,7 @@ function navigate(){
  route=tx?requested:Object.hasOwn(pages,requested)?requested:'node'
  document.body.classList.toggle('wallet',route==='wallet')
  const explorer=route.startsWith('explorer'),key=tx?'explorer/txs':route
- const isUserMode=setup?.configured&&setup?.config?.profile==='light'
+ const isUserMode=setup?.configured&&(setup?.config?.profile==='light'||setup?.config?.profile==='user')
  if($('navNode'))$('navNode').hidden=Boolean(isUserMode)
  if($('navSettings'))$('navSettings').hidden=!(route==='node'||route==='settings')
  if(isUserMode&&route==='node'){location.hash='#wallet';return}

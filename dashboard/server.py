@@ -350,7 +350,7 @@ def fetch_peer_json(cfg: dict, ep: str):
 
 def is_light_client_mode(cfg: dict) -> bool:
     roles = cfg.get("roles") or {}
-    return bool(peer_http_urls(cfg)) and (cfg.get("profile") == "light" or not roles.get("build_blocks", True))
+    return bool(peer_http_urls(cfg)) and (cfg.get("profile") in ("light", "user") or not roles.get("build_blocks", True))
 
 
 def relay_p2p_note_async(note: dict, cfg: dict):
@@ -504,13 +504,14 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict 
     w = wallet_data if wallet_data is not None else load_wallet()
     # Zero-inflation 1:1 USDC economics: rewards come EXCLUSIVELY from real USDC TX fees collected!
     real_fees = round(float(w.get("total_fees_collected_usdc", 0.0)), 6)
-    seq_usdc = round(real_fees * 0.40, 6) if roles.get("build_blocks", True) else 0.0
-    prover_usdc = round(real_fees * 0.20, 6) if roles.get("prove_batches", True) else 0.0
-    val_usdc = round(real_fees * 0.20, 6) if roles.get("stateless_verify", True) else 0.0
-    storage_usdc = round(real_fees * 0.20, 6) if roles.get("archive_data", True) else 0.0
+    val_active = bool(roles.get("build_blocks", True) or roles.get("stateless_verify", True))
+    relayer_active = bool(roles.get("prove_batches", True) and cfg.get("l3", {}).get("enabled", True))
+    archive_active = bool(roles.get("archive_data", True))
+    val_usdc = round(real_fees * 0.60, 6) if val_active else 0.0
+    relayer_usdc = round(real_fees * 0.20, 6) if relayer_active else 0.0
+    storage_usdc = round(real_fees * 0.20, 6) if archive_active else 0.0
     light_usdc = 0.0
-    total_earned = round(seq_usdc + prover_usdc + val_usdc + storage_usdc, 6)
-    validator_combined = round(seq_usdc + prover_usdc + val_usdc, 6)
+    total_earned = round(val_usdc + relayer_usdc + storage_usdc, 6)
     uptime = max(1, int(time.time() - BOOT_TIME))
     net_bt_ms = int(cfg.get("block_time_ms", 50) or 50)
     bt_s = max(0.05, net_bt_ms / 1000.0)
@@ -519,7 +520,6 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict 
     pos_cfg = cfg.get("pos") or {}
     min_fee = max(0.0001, float(pos_cfg.get("min_fee_usdc", 0.001)))
     comm_pct = max(0.0, min(25.0, float(pos_cfg.get("commission_pct", 10.0))))
-    val_active = bool(roles.get("build_blocks", True) or roles.get("stateless_verify", True) or roles.get("prove_batches", True))
     return {
         "consensus_mode": "Delegated USDC PoS",
         "commission_pct": comm_pct,
@@ -527,7 +527,7 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict 
         "blocks_produced": height,
         "txs_processed": notes,
         "fees_earned_usdc": total_earned,
-        "tx_fees_usdc": validator_combined,
+        "tx_fees_usdc": round(val_usdc + relayer_usdc, 6),
         "storage_rewards_usdc": storage_usdc,
         "est_24h_usdc": est_24h,
         "fee_per_tx_usdc": min_fee,
@@ -535,8 +535,9 @@ def compute_validator_stats(node: dict, cfg: dict, arb: dict, wallet_data: dict 
         "arb_settled_height": arb.get("l3_height", 0),
         "arb_escrow_usdc": arb.get("escrow_usdc", 0.0),
         "earnings_by_role": [
-            {"id": "build_blocks", "label": "Validator & Sequencer", "active": val_active, "earned_usdc": validator_combined, "rate": "80% of TX fees"},
-            {"id": "archive_data", "label": "Archive Node", "active": bool(roles.get("archive_data", True)), "earned_usdc": storage_usdc, "rate": "20% of TX fees"},
+            {"id": "build_blocks", "label": "Validator & Sequencer", "active": val_active, "earned_usdc": val_usdc, "rate": "60% of TX fees"},
+            {"id": "prove_batches", "label": "Arbitrum L3 Settlement Relayer", "active": relayer_active, "earned_usdc": relayer_usdc, "rate": "20% of TX fees"},
+            {"id": "archive_data", "label": "Archive & Proof of Storage", "active": archive_active, "earned_usdc": storage_usdc, "rate": "20% of TX fees"},
             {"id": "light_rpc", "label": "Public Light RPC", "active": bool(roles.get("light_rpc", True)), "earned_usdc": light_usdc, "rate": "Public service"},
         ],
     }
@@ -1255,9 +1256,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "configured": configured,
                 "config": redact_config(cfg),
                 "available_roles": [
-                    {"id": "build_blocks", "label": "Validator & Sequencer", "desc": "Builds & verifies 50 ms blocks, settles Validium proofs to Arbitrum Sepolia, and earns 80% of TX fees."},
-                    {"id": "archive_data", "label": "Archive Node", "desc": "Stores encrypted note history on disk, answers Proof of Storage challenges, and earns 20% of TX fees."},
-                    {"id": "light_rpc", "label": "Public Light RPC", "desc": "Exposes lightweight block headers & wallet queries for external explorers and browser wallets (minimal RAM/disk, public service)."},
+                    {"id": "build_blocks", "label": "Validator & Sequencer", "desc": "Builds & verifies 50 ms blocks and participates in Delegated USDC PoS (60% of TX fees)."},
+                    {"id": "prove_batches", "label": "Arbitrum L3 Settlement Relayer", "desc": "Optional: settles Validium roots & Circle CCTP bridges to Arbitrum Sepolia. Requires Arbitrum ETH gas (20% of TX fees)."},
+                    {"id": "archive_data", "label": "Archive & Proof of Storage", "desc": "Stores encrypted note history on disk and answers Proof of Storage challenges (20% of TX fees)."},
+                    {"id": "light_rpc", "label": "Public Light RPC", "desc": "Serves lightweight block headers & wallet queries for external explorers and wallets (public service)."},
                 ],
             })
         elif parsed.path == "/api/headers":
@@ -1562,11 +1564,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if isinstance(body.get("roles"), dict):
                 r_in = body["roles"]
                 merged.setdefault("roles", {}).update(r_in)
-                # Unified 3-role mapping: Validator & Sequencer controls build_blocks + stateless_verify + prove_batches
                 if "build_blocks" in r_in and "stateless_verify" not in r_in:
                     merged["roles"]["stateless_verify"] = bool(r_in["build_blocks"])
-                    merged["roles"]["prove_batches"] = bool(r_in["build_blocks"]) and bool(merged.get("l3", {}).get("enabled", False))
-            if merged.get("profile") == "light":
+                if "prove_batches" in r_in:
+                    merged.setdefault("l3", {})["enabled"] = bool(r_in["prove_batches"])
+            if merged.get("profile") in ("light", "user"):
+                merged["profile"] = "user"
                 merged["roles"] = {"build_blocks": False, "prove_batches": False, "archive_data": False, "stateless_verify": False, "light_rpc": True}
                 merged.setdefault("l3", {})["enabled"] = False
             if isinstance(body.get("l3"), dict):
