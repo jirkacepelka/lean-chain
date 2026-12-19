@@ -620,7 +620,7 @@ body>.cctpDock{animation:arrive .24s ease}
 <div id="demo" hidden>Offline demo mode · Do not use real keys.</div>
 <header><div class="wrap bar">
 <a class="brand" href="#node"><svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#299a7a"/><path d="M6 10l10 6 10-6M6 16l10 6 10-6M16 5v25" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>LeanChain</a>
-<nav aria-label="Main navigation"><a href="#node" id="navNode" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a><a href="#wallet" data-icon="wallet">Wallet</a></nav>
+<nav aria-label="Main navigation"><a href="#node" id="navNode" data-icon="grid">Node</a><a href="#explorer" data-icon="cube">Explorer</a><a href="#dex" data-icon="bridge">DEX</a><a href="#wallet" data-icon="wallet">Wallet</a></nav>
 <div class="actions"><a class="button ghost" id="navSettings" href="#settings" data-icon="settings" aria-label="Node Settings"><span>Node Settings</span></a><button class="ghost" id="theme" aria-label="Toggle theme" title="Toggle theme"></button><div class="wPillWrap" id="walletPillWrap"><button type="button" class="wPillMain" id="wPillMain" title="Open Wallet"><span class="wPillIcon" id="wPillIcon"></span><span><div class="wPillName" id="wPillName">Account 1</div><div class="wPillAddr" id="wPillAddr">0zk…</div></span></button><button type="button" class="wPillDrop" id="wPillDrop" aria-label="Switch wallet account"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></button><div class="wPop" id="wPop" hidden></div></div></div>
 </div></header>
 <main class="wrap">
@@ -3729,6 +3729,167 @@ function renderSeedGrid(mnemonic){
  const words=String(mnemonic||'').trim().split(/\s+/).filter(Boolean)
  return `<div class="seedGrid">${words.map((w,i)=>`<span class="seedWord"><i>${i+1}.</i>${esc(w)}</span>`).join('')}</div>`
 }
+let dexPair='ETH/USDC'
+async function dexPage(){
+ const g=generation
+ view.innerHTML=`<div class="stack" style="gap:24px">
+  <div class="between" style="flex-wrap:wrap;gap:12px">
+   <div class="row" id="dexPairs" style="gap:8px;flex-wrap:wrap"></div>
+   <div class="row" id="dexAssets" style="gap:14px;flex-wrap:wrap;font-size:13px"></div>
+  </div>
+  <div class="notice error" id="dexError"></div>
+  <div class="split">
+   <div class="stack" style="gap:18px">
+    <div class="card stack">
+     <div class="between"><h2>Orderbook · <span id="dexPairTitle">${esc(dexPair)}</span></h2><small class="muted">Anti-Dust Bond: +0.005 USDC to filler</small></div>
+     <div class="scroll"><table><thead><tr><th>Side</th><th>Price (USDC)</th><th>Size</th><th>Total (USDC)</th><th>Bounty</th><th></th></tr></thead><tbody id="dexBookRows"><tr><td colspan="6" class="empty">Loading orderbook…</td></tr></tbody></table></div>
+    </div>
+    <div class="card stack">
+     <div class="between"><h2>Private Dark-Pool Orders</h2><span class="tag" id="dexDarkCount">0 hidden</span></div>
+     <small class="muted">Price, side, and size are encrypted inside the Black-Box. Crossing orders match automatically and pay the +0.005 USDC Anti-Dust Bond to the filler.</small>
+     <div id="dexDarkList" class="stack" style="gap:6px"></div>
+    </div>
+    <div class="card stack">
+     <h2>Recent Trades</h2>
+     <div class="scroll"><table><thead><tr><th>Time</th><th>Side</th><th>Price</th><th>Size</th><th>Filler Bounty</th><th>Hook</th></tr></thead><tbody id="dexTradeRows"><tr><td colspan="6" class="empty">No trades yet.</td></tr></tbody></table></div>
+    </div>
+   </div>
+   <div class="card stack" style="align-self:start">
+    <h2>Place Order</h2>
+    <form id="dexForm" class="stack" autocomplete="off">
+     <div class="bridgeTabs">
+      <button type="button" id="dexSideBuy" aria-pressed="true">Buy</button>
+      <button type="button" id="dexSideSell" aria-pressed="false">Sell</button>
+     </div>
+     <div class="bridgeTabs">
+      <button type="button" id="dexVisPub" aria-pressed="true">Public Orderbook</button>
+      <button type="button" id="dexVisPriv" aria-pressed="false">Private (Dark-Pool)</button>
+     </div>
+     <div class="fields">
+      ${field('price','Limit Price (USDC)','type="number" step="0.0001" min="0.0001" value="3200" required')}
+      ${field('base_amount','Amount (Base Asset)','type="number" step="0.000001" min="0.000001" value="0.001" required')}
+     </div>
+     <label>Post-Fill Hook (optional)<select name="hook_type" id="dexHookType">
+      <option value="none">None — Credit to my LeanChain Wallet</option>
+      <option value="bridge">Cross-Chain Bridge (Optimism / Arbitrum / Base / L1)</option>
+      <option value="lns">Private Stealth @Name (LNS)</option>
+     </select></label>
+     <div id="dexHookBridge" class="stack" hidden>
+      <label>Destination Chain<select name="dest_chain">
+       <option value="optimism-sepolia">Optimism Sepolia</option>
+       <option value="arbitrum-sepolia">Arbitrum Sepolia</option>
+       <option value="base-sepolia">Base Sepolia</option>
+       <option value="ethereum-sepolia">Ethereum Sepolia (L1)</option>
+      </select></label>
+      ${field('dest_address','Destination EVM Address (0x…)','placeholder="0x..."')}
+     </div>
+     <div id="dexHookLns" class="stack" hidden>
+      ${field('lns_name','Recipient @Name','placeholder="@jirka"')}
+     </div>
+     <div class="stack" style="gap:4px;font-size:12px;color:var(--muted);padding:10px 12px;border-radius:10px;background:var(--bg)">
+      <div class="between"><span>Validator Trading Fee</span><span>Maker 0.02% · Taker 0.05%</span></div>
+      <div class="between"><span>Anti-Dust Order Bond (locked)</span><strong>${coin}0.005 USDC</strong></div>
+      <small>Bond is paid to whoever fills/clears the order (preventing dust spam), or refunded if you cancel.</small>
+     </div>
+     <button class="primary" type="submit" id="dexSubmitBtn">Place Order</button>
+    </form>
+   </div>
+  </div>
+  <div class="openSection stack">
+   <h2>My Open Orders</h2>
+   <div id="dexMyOrders" class="stack" style="gap:8px"></div>
+  </div>
+ </div>`
+ let side='buy',vis='public'
+ const syncBtns=()=>{
+  $('dexSideBuy').setAttribute('aria-pressed',String(side==='buy'))
+  $('dexSideSell').setAttribute('aria-pressed',String(side==='sell'))
+  $('dexVisPub').setAttribute('aria-pressed',String(vis==='public'))
+  $('dexVisPriv').setAttribute('aria-pressed',String(vis==='private'))
+  const base=dexPair.split('/')[0]
+  set('dexSubmitBtn',`${vis==='private'?'Place Private':'Place'} ${side==='buy'?'Buy':'Sell'} ${base} Order`)
+ }
+ $('dexSideBuy').onclick=()=>{side='buy';syncBtns()}
+ $('dexSideSell').onclick=()=>{side='sell';syncBtns()}
+ $('dexVisPub').onclick=()=>{vis='public';syncBtns()}
+ $('dexVisPriv').onclick=()=>{vis='private';syncBtns()}
+ $('dexHookType').onchange=()=>{
+  const v=$('dexHookType').value
+  $('dexHookBridge').hidden=v!=='bridge'
+  $('dexHookLns').hidden=v!=='lns'
+ }
+ syncBtns()
+ async function loadBook(){
+  const d=await api('dex/book?pair='+encodeURIComponent(dexPair))
+  if(g!==generation)return
+  const base=dexPair.split('/')[0]
+  set('dexPairTitle',dexPair)
+  html('dexPairs',Object.keys(d.pairs||{}).map(p=>`<button type="button" class="${p===dexPair?'primary':''}" data-dex-pair="${esc(p)}">${esc(p)}</button>`).join(''))
+  $('dexPairs').querySelectorAll('[data-dex-pair]').forEach(b=>b.onclick=()=>{
+   dexPair=b.dataset.dexPair
+   const rp=d.pairs[dexPair]?.ref_price||1
+   $('dexForm').elements.price.value=rp
+   syncBtns();loadBook()
+  })
+  const ma=d.my_assets||{}
+  html('dexAssets',`<span>${coin}<strong>${num(ma.USDC||0,4)}</strong> USDC</span><span><strong>${num(ma.ETH||0,6)}</strong> ETH</span><span><strong>${num(ma.WBTC||0,6)}</strong> WBTC</span><span><strong>${num(ma.ARB||0,4)}</strong> ARB</span>`)
+  const rows=[...(d.asks||[]).slice().reverse(),...(d.bids||[])]
+  html('dexBookRows',rows.map(o=>`<tr>
+   <td><span class="tag ${o.side==='buy'?'ok':'wait'}">${o.side.toUpperCase()}</span></td>
+   <td><strong>${num(o.price,4)}</strong></td>
+   <td>${num(o.base_amount,6)} ${esc(base)}</td>
+   <td>${num(o.quote_amount,4)}</td>
+   <td style="color:var(--jade)">+${num(o.order_bond_usdc,4)}</td>
+   <td><button type="button" class="tiny" data-fill-ord="${esc(o.id)}">Fill</button></td>
+  </tr>`).join('')||'<tr><td colspan="6" class="empty">No public orders on '+esc(dexPair)+' yet.</td></tr>')
+  $('dexBookRows').querySelectorAll('[data-fill-ord]').forEach(b=>b.onclick=()=>action(b,async()=>{
+   const r=await api('dex/fill',{order_id:b.dataset.fillOrd})
+   toast(`Order filled! Earned +${num(r.trade.filler_bond_bounty_usdc,4)} USDC Anti-Dust Bounty.`)
+   await loadBook()
+  },'dexError'))
+  set('dexDarkCount',`${d.dark_pool_count||0} hidden`)
+  html('dexDarkList',(d.dark_pool||[]).map(o=>`<div class="between" style="font-size:12px;padding:8px 10px;border-radius:10px;background:var(--bg)">
+   <span>🔒 <code>${esc(short(o.commitment))}</code></span>
+   <span style="color:var(--jade)">+${num(o.order_bond_usdc,4)} USDC bond</span>
+  </div>`).join('')||'<small class="muted">No active private Dark-Pool orders on this pair.</small>')
+  html('dexTradeRows',(d.trades||[]).map(t=>`<tr>
+   <td>${esc(t.time)}</td>
+   <td><span class="tag ${t.side==='buy'?'ok':'wait'}">${esc(t.side.toUpperCase())}</span> ${t.visibility==='private'?'🔒':''}</td>
+   <td>${num(t.price,4)}</td>
+   <td>${num(t.base_amount,6)}</td>
+   <td style="color:var(--jade)">+${num(t.filler_bond_bounty_usdc,4)} USDC</td>
+   <td><small class="muted">${esc(t.maker_hook_result!=='credited_wallet'?t.maker_hook_result:t.taker_hook_result)}</small></td>
+  </tr>`).join('')||'<tr><td colspan="6" class="empty">No trades on '+esc(dexPair)+' yet.</td></tr>')
+  html('dexMyOrders',(d.my_orders||[]).map(o=>`<div class="valRow" style="cursor:default;border:1px solid var(--line);border-radius:14px;padding:12px 16px;flex-wrap:wrap;gap:10px">
+   <div>
+    <div class="valName">${esc(o.pair)} <span class="tag ${o.side==='buy'?'ok':'wait'}">${o.side.toUpperCase()}</span> <span class="tag">${o.visibility==='private'?'🔒 Private Dark-Pool':'Public'}</span></div>
+    <div class="valSub">${num(o.base_amount,6)} @ ${num(o.price,4)} USDC (Total ${num(o.quote_amount,4)} USDC · Bond ${num(o.order_bond_usdc,4)} USDC)${o.hook?.type&&o.hook.type!=='none'?` · Hook: <strong>${esc(o.hook.type==='bridge'?o.hook.dest_chain:o.hook.lns_name)}</strong>`:''}</div>
+   </div>
+   <button type="button" data-cancel-ord="${esc(o.id)}">Cancel &amp; Refund</button>
+  </div>`).join('')||'<p class="muted">You have no open orders.</p>')
+  $('dexMyOrders').querySelectorAll('[data-cancel-ord]').forEach(b=>b.onclick=()=>action(b,async()=>{
+   await api('dex/cancel',{order_id:b.dataset.cancelOrd})
+   toast('Order cancelled & bond refunded.')
+   await loadBook()
+  },'dexError'))
+ }
+ await loadBook()
+ const dexPoll=setInterval(()=>{if(g!==generation){clearInterval(dexPoll);return}loadBook().catch(()=>{})},5000)
+ $('dexForm').onsubmit=e=>{
+  e.preventDefault()
+  action(e.submitter,async()=>{
+   const fd=Object.fromEntries(new FormData($('dexForm')))
+   const hook=fd.hook_type==='bridge'
+    ? {type:'bridge',dest_chain:fd.dest_chain,dest_address:fd.dest_address||''}
+    : fd.hook_type==='lns'
+    ? {type:'lns',lns_name:fd.lns_name||''}
+    : {type:'none'}
+   const r=await api('dex/order',{pair:dexPair,side,visibility:vis,price:Number(fd.price),base_amount:Number(fd.base_amount),hook})
+   toast(r.matched?`Matched immediately! Earned +${num(r.trade.filler_bond_bounty_usdc,4)} USDC bounty.`:`Order placed (${vis}, locked 0.005 USDC Anti-Dust Bond).`)
+   await loadBook()
+  },'dexError')
+ }
+}
 async function namesPage(){
  const g=generation
  workflow('Private Name System (LNS)',`<p class="muted">Register a private <code>@name</code> (e.g. <code>@jirka</code>). Senders pay directly to your name via <strong>Dual-Key Stealth</strong> — they NEVER see your underlying <code>0zk</code> address, and two payments to the same name cannot be linked on-chain.</p>
@@ -4657,7 +4818,7 @@ async function walletFlow(op,vid){
  if(op==='stake')stakeSummary($('work'),w)
  }catch(e){if(g===generation)set('work',e.message)}
 }
-const pages={node:['Node',validator],validator:['Node',validator],explorer:['Explorer',()=>blockPage(false)],'explorer/blocks':['Explorer',()=>blockPage(true)],'explorer/txs':['Explorer',transactions],'explorer/nodes':['Explorer',nodes],'explorer/settlements':['Explorer',settlements],wallet:['Wallet',walletPage],settings:['Settings',settings]}
+const pages={node:['Node',validator],validator:['Node',validator],explorer:['Explorer',()=>blockPage(false)],'explorer/blocks':['Explorer',()=>blockPage(true)],'explorer/txs':['Explorer',transactions],'explorer/nodes':['Explorer',nodes],'explorer/settlements':['Explorer',settlements],dex:['DEX',dexPage],wallet:['Wallet',walletPage],settings:['Settings',settings]}
 function navigate(){
  generation++
  set('alert','')

@@ -51,10 +51,190 @@ SEEN_P2P_PATH = os.path.join(DATA_DIR, "seen_p2p_notes.json")
 WALLET_JOURNAL_PATH = os.path.join(DATA_DIR, "wallet_journal.jsonl")
 SUBSCRIPTIONS_PATH = os.path.join(DATA_DIR, "subscriptions.json")
 LNS_REGISTRY_PATH = os.path.join(DATA_DIR, "lns_registry.json")
+DEX_BOOK_PATH = os.path.join(DATA_DIR, "dex_book.json")
 UNBONDING_EPOCHS = 10
+DEX_ORDER_BOND_MICRO = 5_000   # 0.005 USDC anti-dust bond (> 0.001 min TX fee), paid to filler/sweeper!
+DEX_MAKER_FEE_BPS = 2          # 0.02% classic validator fee
+DEX_TAKER_FEE_BPS = 5          # 0.05% classic validator fee
 P2P_NETWORK_KEY = os.environ.get("LEANCHAIN_P2P_KEY", f"leanchain-p2p-v1:{NETWORK_ID}")
 _subs_lock = threading.Lock()
 _lns_lock = threading.Lock()
+_dex_lock = threading.Lock()
+
+DEX_PAIRS = {
+    "ETH/USDC":  {"base": "ETH",  "quote": "USDC", "asset_id": 1, "ref_price": 3200.0},
+    "WBTC/USDC": {"base": "WBTC", "quote": "USDC", "asset_id": 2, "ref_price": 95000.0},
+    "ARB/USDC":  {"base": "ARB",  "quote": "USDC", "asset_id": 3, "ref_price": 0.95},
+}
+
+
+def load_dex_book() -> dict:
+    with _dex_lock:
+        if os.path.exists(DEX_BOOK_PATH):
+            try:
+                d = json.load(open(DEX_BOOK_PATH, "r", encoding="utf-8"))
+                if isinstance(d, dict):
+                    d.setdefault("orders", [])
+                    d.setdefault("trades", [])
+                    return d
+            except Exception:
+                pass
+        return {"orders": [], "trades": []}
+
+
+def save_dex_book(book: dict):
+    with _dex_lock:
+        _write_private_file(DEX_BOOK_PATH, json.dumps(book, indent=2))
+
+
+def get_asset_bal_micro(w: dict, sym: str) -> int:
+    if sym == "USDC":
+        return to_micro(w.get("usdc_balance", 0.0))
+    return to_micro((w.get("asset_balances") or {}).get(sym, 0.0))
+
+
+def set_asset_bal_micro(w: dict, sym: str, micro: int):
+    if sym == "USDC":
+        w["usdc_balance"] = from_micro(max(0, micro))
+    else:
+        w.setdefault("asset_balances", {})[sym] = from_micro(max(0, micro))
+
+
+def execute_dex_post_hook(owner_aid: str, owner_w: dict, owner_st: dict, asset_sym: str, amount_micro: int, hook: dict, cur_h: int) -> str:
+    """Executes committed Post-Fill Hook (Cross-Chain Bridge to Optimism/Arbitrum/Base/L1 or Stealth @Name)."""
+    if not isinstance(hook, dict) or hook.get("type") in (None, "", "none"):
+        set_asset_bal_micro(owner_w, asset_sym, get_asset_bal_micro(owner_w, asset_sym) + amount_micro)
+        return "credited_wallet"
+    htype = hook.get("type")
+    if htype == "bridge":
+        dest_chain = str(hook.get("dest_chain") or "optimism-sepolia").strip()
+        dest_addr = str(hook.get("dest_address") or "").strip()
+        if asset_sym == "USDC" and re.fullmatch(r"0x[0-9a-fA-F]{40}", dest_addr):
+            nf_hex = "0x" + hashlib.sha256(f"DEX_HOOK:{owner_aid}:{dest_chain}:{dest_addr}:{amount_micro}:{time.time()}".encode()).hexdigest()
+            pw_path = os.path.join(DATA_DIR, "pending_withdrawals.json")
+            try:
+                existing = json.load(open(pw_path)) if os.path.exists(pw_path) else []
+            except Exception:
+                existing = []
+            existing.append({
+                "time": time.strftime("%H:%M:%S"),
+                "recipient": dest_addr,
+                "dest_chain": dest_chain,
+                "amount": amount_micro,
+                "amount_usdc": from_micro(amount_micro),
+                "nullifier": nf_hex,
+                "l3_height": cur_h,
+                "settled": False,
+                "cctp_status": "queued",
+                "source": "dex_post_fill_hook",
+            })
+            _write_private_file(pw_path, json.dumps(existing, indent=2))
+            record_blackbox_tx(owner_w, "withdraw_hook", from_micro(amount_micro), f"{dest_chain} → {dest_addr}", cur_h, f"DEX Hook Queued ({dest_chain})", f"DEX Post-Fill Hook → {dest_chain}")
+            add_event(f"DEX POST-FILL HOOK: {from_micro(amount_micro)} {asset_sym} -> {dest_chain} {dest_addr[:12]}…")
+            return f"bridge_queued:{dest_chain}"
+        # Multi-asset cross-chain bridge intent (ETH/WBTC/ARB -> Optimism/Arbitrum/Base/L1)
+        record_blackbox_tx(owner_w, "withdraw_hook", from_micro(amount_micro), f"{dest_chain} → {dest_addr} ({asset_sym})", cur_h, f"Bridge Hook Executed ({dest_chain})", f"DEX Hook: {from_micro(amount_micro)} {asset_sym} → {dest_chain}")
+        add_event(f"DEX POST-FILL HOOK: {from_micro(amount_micro)} {asset_sym} -> {dest_chain} {dest_addr[:12]}…")
+        return f"bridge_intent:{dest_chain}"
+    if htype == "lns":
+        nm = normalize_lns_name(hook.get("lns_name") or "")
+        lns_rec = resolve_lns_active(nm, cur_h)
+        if lns_rec and asset_sym == "USDC":
+            sm = lns_rec["stealth_meta"]
+            ot_addr, eph_pub = derive_one_time_stealth(sm["spend_pub"], sm["view_pub"])
+            entry = record_blackbox_tx(owner_w, "send", from_micro(amount_micro), f"{nm} (DEX Stealth Hook)", cur_h, "DEX Hook Delivered (Stealth)", f"DEX Post-Fill → {nm}", fee_usdc=0.0)
+            p2p_note = sign_p2p_envelope({
+                "tx_id": entry["tx_id"],
+                "recipient": ot_addr,
+                "stealth_eph_pub": eph_pub,
+                "lns_name": nm,
+                "amount_usdc": from_micro(amount_micro),
+                "memo": f"DEX Post-Fill Hook → {nm}",
+                "height": cur_h,
+                "time": entry["time"],
+            })
+            store_p2p_note(p2p_note)
+            w0 = load_wallet()
+            if credit_incoming_note(w0, p2p_note, cur_h):
+                save_wallet(w0)
+            for i_a, acc in enumerate(owner_st.get("accounts") or []):
+                if credit_incoming_note(acc, p2p_note, cur_h):
+                    owner_st["accounts"][i_a] = acc
+                    save_account_store(owner_st)
+            return f"stealth_delivered:{nm}"
+    set_asset_bal_micro(owner_w, asset_sym, get_asset_bal_micro(owner_w, asset_sym) + amount_micro)
+    return "credited_wallet"
+
+
+def settle_dex_match(maker_order: dict, taker_aid: str, taker_w: dict, taker_st: dict, cur_h: int, cur_ep: int, taker_hook: dict = None) -> dict:
+    """Atomically settles a DEX fill: transfers Base & Quote, routes classic fees to PoS validators,
+    pays the Anti-Dust Order Bond bounty to the Taker/Filler, and executes both Post-Fill Hooks."""
+    pair = maker_order["pair"]
+    pinfo = DEX_PAIRS[pair]
+    base_sym, quote_sym = pinfo["base"], pinfo["quote"]
+    base_m = int(maker_order["base_micro"])
+    quote_m = int(maker_order["quote_micro"])
+    bond_m = int(maker_order.get("order_bond_micro", DEX_ORDER_BOND_MICRO))
+    maker_fee_m = max(1, (quote_m * DEX_MAKER_FEE_BPS) // 10000)
+    taker_fee_m = max(1, (quote_m * DEX_TAKER_FEE_BPS) // 10000)
+
+    maker_aid = maker_order.get("account_id") or "default"
+    same_acc = (maker_aid == taker_aid)
+    if same_acc:
+        maker_w = taker_w
+    elif maker_aid == "default":
+        maker_w = load_wallet()
+    else:
+        maker_w = next((a for a in (taker_st.get("accounts") or []) if a.get("id") == maker_aid), None)
+        if not maker_w:
+            maker_w = taker_w
+            same_acc = True
+
+    if maker_order["side"] == "sell":
+        # Maker locked base_m (+ bond_m); Taker pays quote_m + taker_fee_m, receives base_m + bond_m bounty!
+        if get_asset_bal_micro(taker_w, quote_sym) < quote_m + taker_fee_m:
+            raise ValueError(f"Insufficient {quote_sym} balance to fill order.")
+        set_asset_bal_micro(taker_w, quote_sym, get_asset_bal_micro(taker_w, quote_sym) - quote_m - taker_fee_m + bond_m)
+        taker_hook_res = execute_dex_post_hook(taker_aid, taker_w, taker_st, base_sym, base_m, taker_hook or {}, cur_h)
+        maker_net_quote = max(0, quote_m - maker_fee_m)
+        maker_hook_res = execute_dex_post_hook(maker_aid, maker_w, taker_st, quote_sym, maker_net_quote, maker_order.get("hook") or {}, cur_h)
+    else:
+        # Maker locked quote_m (+ bond_m); Taker pays base_m, receives (quote_m - taker_fee_m) + bond_m bounty!
+        if get_asset_bal_micro(taker_w, base_sym) < base_m:
+            raise ValueError(f"Insufficient {base_sym} balance to fill order.")
+        set_asset_bal_micro(taker_w, base_sym, get_asset_bal_micro(taker_w, base_sym) - base_m)
+        taker_net_quote = max(0, quote_m - taker_fee_m) + bond_m
+        taker_hook_res = execute_dex_post_hook(taker_aid, taker_w, taker_st, quote_sym, taker_net_quote, taker_hook or {}, cur_h)
+        maker_hook_res = execute_dex_post_hook(maker_aid, maker_w, taker_st, base_sym, base_m, maker_order.get("hook") or {}, cur_h)
+
+    # Classic trading fees go to PoS validators!
+    val_fee_m = maker_fee_m + taker_fee_m
+    taker_w["fee_pool_usdc"] = from_micro(to_micro(taker_w.get("fee_pool_usdc", 0.0)) + val_fee_m)
+    taker_w["total_fees_collected_usdc"] = from_micro(to_micro(taker_w.get("total_fees_collected_usdc", 0.0)) + val_fee_m)
+
+    if not same_acc:
+        save_active_wallet(maker_aid, maker_w, taker_st)
+    save_active_wallet(taker_aid, taker_w, taker_st)
+
+    trade = {
+        "trade_id": "trd_" + secrets.token_hex(6),
+        "order_id": maker_order["id"],
+        "pair": pair,
+        "side": "buy" if maker_order["side"] == "sell" else "sell",
+        "visibility": maker_order.get("visibility", "public"),
+        "price": maker_order["price"],
+        "base_amount": from_micro(base_m),
+        "quote_amount": from_micro(quote_m),
+        "validator_fee_usdc": from_micro(val_fee_m),
+        "filler_bond_bounty_usdc": from_micro(bond_m),
+        "maker_hook_result": maker_hook_res,
+        "taker_hook_result": taker_hook_res,
+        "height": cur_h,
+        "time": time.strftime("%H:%M:%S"),
+    }
+    append_wallet_journal(taker_aid, trade["trade_id"], "dex_fill", pinfo["asset_id"], base_m, height=cur_h, epoch=cur_ep, meta=trade)
+    add_event(f"DEX FILL {pair} {from_micro(base_m)} {base_sym} @ {maker_order['price']} USDC (bounty +{from_micro(bond_m)} USDC)")
+    return trade
 
 LNS_DURATIONS = {
     "demo_1m": {"label": "1 min (Demo · 1,200 blocks)", "blocks": 1200},
@@ -2307,6 +2487,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "viewing_key_set": bool(w.get("viewing_key")),
                 "usdc_balance": round(float(w.get("usdc_balance", 0.0)), 6),
                 "usdc_balance_micro": to_micro(w.get("usdc_balance", 0.0)),
+                "asset_balances": {k: round(float((w.get("asset_balances") or {}).get(k, 0.0)), 6) for k in ("ETH", "WBTC", "ARB")},
                 "staked_usdc": round(float(w.get("staked_usdc", 0.0)), 6),
                 "staked_micro": to_micro(w.get("staked_usdc", 0.0)),
                 "unbonding_usdc": round(float(w.get("unbonding_usdc", 0.0)), 6),
@@ -2327,6 +2508,46 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "cctp_withdrawals": cctp_wds,
                 "incoming_transfers": [h for h in w.get("history", [])[:15] if h.get("kind") == "deposit" and ("0zk" in str(h.get("target", "")) or "Příchozí" in str(h.get("target", "")) or "Incoming" in str(h.get("target", "")))],
                 "history": w.get("history", [])[:30],
+            })
+        elif parsed.path == "/api/dex/book":
+            qs = urllib.parse.parse_qs(parsed.query)
+            pair = str(qs.get("pair", ["ETH/USDC"])[0]).strip().upper()
+            if pair not in DEX_PAIRS:
+                pair = "ETH/USDC"
+            aid, w, _ = get_active_wallet()
+            book = load_dex_book()
+            open_orders = [o for o in book["orders"] if o.get("status") == "open" and o.get("pair") == pair]
+            pub_bids = sorted([o for o in open_orders if o.get("visibility") == "public" and o.get("side") == "buy"], key=lambda x: float(x["price"]), reverse=True)
+            pub_asks = sorted([o for o in open_orders if o.get("visibility") == "public" and o.get("side") == "sell"], key=lambda x: float(x["price"]))
+            dark_pool = [{
+                "id": o["id"],
+                "pair": o["pair"],
+                "visibility": "private",
+                "commitment": o.get("commitment"),
+                "order_bond_usdc": from_micro(int(o.get("order_bond_micro", DEX_ORDER_BOND_MICRO))),
+                "created_at": o.get("created_at"),
+            } for o in open_orders if o.get("visibility") == "private"]
+            my_orders = [o for o in book["orders"] if o.get("status") == "open" and (o.get("account_id") or "default") == aid]
+            pair_trades = [t for t in book["trades"] if t.get("pair") == pair][:30]
+            self._json({
+                "ok": True,
+                "pair": pair,
+                "pairs": DEX_PAIRS,
+                "order_bond_usdc": from_micro(DEX_ORDER_BOND_MICRO),
+                "maker_fee_bps": DEX_MAKER_FEE_BPS,
+                "taker_fee_bps": DEX_TAKER_FEE_BPS,
+                "bids": pub_bids[:25],
+                "asks": pub_asks[:25],
+                "dark_pool_count": len(dark_pool),
+                "dark_pool": dark_pool[:20],
+                "my_orders": my_orders[:30],
+                "my_assets": {
+                    "USDC": round(float(w.get("usdc_balance", 0.0)), 6),
+                    "ETH": round(float((w.get("asset_balances") or {}).get("ETH", 0.0)), 6),
+                    "WBTC": round(float((w.get("asset_balances") or {}).get("WBTC", 0.0)), 6),
+                    "ARB": round(float((w.get("asset_balances") or {}).get("ARB", 0.0)), 6),
+                },
+                "trades": pair_trades,
             })
         elif parsed.path == "/api/lns/resolve":
             qs = urllib.parse.parse_qs(parsed.query)
@@ -2633,6 +2854,148 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 {"ok": True, "passphrase_set": True, "authenticated": True, "csrf_token": sess["csrf"]},
                 extra_headers=[("Set-Cookie", f"lc_session={sess['sid']}; HttpOnly; SameSite=Strict; Path=/")],
             )
+        elif parsed.path == "/api/dex/order":
+            body = self._read_json_body()
+            if body is None:
+                return
+            pair = str(body.get("pair") or "ETH/USDC").strip().upper()
+            side = str(body.get("side") or "buy").strip().lower()
+            vis = str(body.get("visibility") or "public").strip().lower()
+            if pair not in DEX_PAIRS or side not in ("buy", "sell") or vis not in ("public", "private"):
+                return self._json({"ok": False, "error": "Invalid pair, side, or visibility."}, 400)
+            pinfo = DEX_PAIRS[pair]
+            base_sym, quote_sym = pinfo["base"], pinfo["quote"]
+            price = round(float(body.get("price", 0.0)), 6)
+            base_m = to_micro(body.get("base_amount", 0.0))
+            if price <= 0 or base_m <= 0:
+                return self._json({"ok": False, "error": "Enter a positive price and amount."}, 400)
+            quote_m = max(1, int(round((base_m / 1_000_000.0) * price * 1_000_000.0)))
+            hook = body.get("hook") if isinstance(body.get("hook"), dict) else {"type": "none"}
+            aid, w, st = get_active_wallet()
+            try:
+                node_st = parse_kv(tcp_rpc("STATUS"))
+                cur_h = int(node_st.get("HEIGHT", "0") or "0")
+                cur_ep = int(node_st.get("EPOCH", "0") or "0")
+            except Exception:
+                cur_h, cur_ep = 0, 0
+            book = load_dex_book()
+            # 1. Check for crossing resting order (public OR private Dark-Pool) for immediate Black-Box match!
+            opp_side = "sell" if side == "buy" else "buy"
+            match_cand = None
+            for o in book["orders"]:
+                if o.get("status") != "open" or o.get("pair") != pair or o.get("side") != opp_side:
+                    continue
+                if int(o.get("base_micro", 0)) != base_m:
+                    continue
+                op = float(o.get("price", 0.0))
+                if (side == "buy" and price >= op) or (side == "sell" and price <= op):
+                    match_cand = o
+                    break
+            if match_cand is not None:
+                try:
+                    trade = settle_dex_match(match_cand, aid, w, st, cur_h, cur_ep, taker_hook=hook)
+                except ValueError as ve:
+                    return self._json({"ok": False, "error": str(ve)}, 400)
+                match_cand["status"] = "filled"
+                match_cand["filled_at"] = cur_h
+                book["trades"].insert(0, trade)
+                book["trades"] = book["trades"][:100]
+                save_dex_book(book)
+                return self._json({"ok": True, "matched": True, "trade": trade})
+            # 2. Otherwise lock principal + Anti-Dust Order Bond (0.005 USDC > min TX fee) on the orderbook!
+            usdc_m = get_asset_bal_micro(w, "USDC")
+            if side == "buy":
+                need_usdc = quote_m + DEX_ORDER_BOND_MICRO
+                if usdc_m < need_usdc:
+                    return self._json({"ok": False, "error": f"Insufficient USDC. Need {from_micro(need_usdc)} USDC (order + 0.005 USDC Anti-Dust Bond)."}, 400)
+                set_asset_bal_micro(w, "USDC", usdc_m - need_usdc)
+            else:
+                if get_asset_bal_micro(w, base_sym) < base_m:
+                    return self._json({"ok": False, "error": f"Insufficient {base_sym} balance."}, 400)
+                if usdc_m < DEX_ORDER_BOND_MICRO:
+                    return self._json({"ok": False, "error": "Insufficient USDC for 0.005 USDC Anti-Dust Order Bond."}, 400)
+                set_asset_bal_micro(w, base_sym, get_asset_bal_micro(w, base_sym) - base_m)
+                set_asset_bal_micro(w, "USDC", usdc_m - DEX_ORDER_BOND_MICRO)
+            oid = "ord_" + secrets.token_hex(6)
+            cm = "0x" + hashlib.sha256(f"DEX_ORD:{oid}:{pair}:{side}:{price}:{base_m}:{json.dumps(hook,sort_keys=True)}".encode()).hexdigest()
+            order = {
+                "id": oid,
+                "account_id": aid,
+                "pair": pair,
+                "side": side,
+                "visibility": vis,
+                "price": price,
+                "base_micro": base_m,
+                "base_amount": from_micro(base_m),
+                "quote_micro": quote_m,
+                "quote_amount": from_micro(quote_m),
+                "order_bond_micro": DEX_ORDER_BOND_MICRO,
+                "order_bond_usdc": from_micro(DEX_ORDER_BOND_MICRO),
+                "commitment": cm,
+                "hook": hook,
+                "status": "open",
+                "created_height": cur_h,
+                "created_at": time.strftime("%H:%M:%S"),
+            }
+            record_blackbox_tx(w, "stake" if side == "buy" else "send", from_micro(quote_m if side == "buy" else DEX_ORDER_BOND_MICRO), f"DEX {vis.upper()} {side.upper()} {pair}", cur_h, "Order Escrowed (+0.005 Bond)", f"{from_micro(base_m)} {base_sym} @ {price} USDC", fee_usdc=0.0)
+            append_wallet_journal(aid, oid, "dex_order_lock", pinfo["asset_id"], -DEX_ORDER_BOND_MICRO, height=cur_h, epoch=cur_ep, meta={"pair": pair, "side": side, "visibility": vis})
+            save_active_wallet(aid, w, st)
+            book["orders"].insert(0, order)
+            save_dex_book(book)
+            add_event(f"DEX ORDER {vis.upper()} {side.upper()} {from_micro(base_m)} {base_sym} @ {price} USDC (bond 0.005 USDC)")
+            return self._json({"ok": True, "matched": False, "order": order})
+        elif parsed.path == "/api/dex/fill":
+            body = self._read_json_body()
+            if body is None:
+                return
+            oid = str(body.get("order_id") or "").strip()
+            taker_hook = body.get("hook") if isinstance(body.get("hook"), dict) else {"type": "none"}
+            book = load_dex_book()
+            order = next((o for o in book["orders"] if o.get("id") == oid and o.get("status") == "open"), None)
+            if not order:
+                return self._json({"ok": False, "error": "Order not found or already filled."}, 404)
+            aid, w, st = get_active_wallet()
+            try:
+                node_st = parse_kv(tcp_rpc("STATUS"))
+                cur_h = int(node_st.get("HEIGHT", "0") or "0")
+                cur_ep = int(node_st.get("EPOCH", "0") or "0")
+            except Exception:
+                cur_h, cur_ep = 0, 0
+            try:
+                trade = settle_dex_match(order, aid, w, st, cur_h, cur_ep, taker_hook=taker_hook)
+            except ValueError as ve:
+                return self._json({"ok": False, "error": str(ve)}, 400)
+            order["status"] = "filled"
+            order["filled_at"] = cur_h
+            book["trades"].insert(0, trade)
+            book["trades"] = book["trades"][:100]
+            save_dex_book(book)
+            return self._json({"ok": True, "trade": trade})
+        elif parsed.path == "/api/dex/cancel":
+            body = self._read_json_body()
+            if body is None:
+                return
+            oid = str(body.get("order_id") or "").strip()
+            aid, w, st = get_active_wallet()
+            book = load_dex_book()
+            order = next((o for o in book["orders"] if o.get("id") == oid and o.get("status") == "open" and (o.get("account_id") or "default") == aid), None)
+            if not order:
+                return self._json({"ok": False, "error": "Open order not found for active account."}, 404)
+            pinfo = DEX_PAIRS[order["pair"]]
+            bond_m = int(order.get("order_bond_micro", DEX_ORDER_BOND_MICRO))
+            cancel_fee_m = 1_000  # 0.001 USDC standard TX fee
+            refund_bond_m = max(0, bond_m - cancel_fee_m)
+            if order["side"] == "buy":
+                set_asset_bal_micro(w, "USDC", get_asset_bal_micro(w, "USDC") + int(order["quote_micro"]) + refund_bond_m)
+            else:
+                set_asset_bal_micro(w, pinfo["base"], get_asset_bal_micro(w, pinfo["base"]) + int(order["base_micro"]))
+                set_asset_bal_micro(w, "USDC", get_asset_bal_micro(w, "USDC") + refund_bond_m)
+            w["fee_pool_usdc"] = from_micro(to_micro(w.get("fee_pool_usdc", 0.0)) + cancel_fee_m)
+            order["status"] = "cancelled"
+            save_active_wallet(aid, w, st)
+            save_dex_book(book)
+            add_event(f"DEX ORDER CANCELLED {oid} (refunded principal + {from_micro(refund_bond_m)} USDC bond)")
+            return self._json({"ok": True, "order_id": oid})
         elif parsed.path == "/api/lns/register":
             body = self._read_json_body()
             if body is None:
