@@ -131,14 +131,16 @@ theorem multi_asset_transfer_conservation
 /-! ## 3. Decentralized Orderbook DEX Escrow (Public & Private Orders + Post-Fill Hooks) -/
 
 structure DexOrder where
-  isPrivate    : Bool
-  sellAsset    : AssetId
-  sellMicro    : Nat
-  buyAsset     : AssetId
-  minBuyMicro  : Nat
-  makerFeeBps  : Nat
-  takerFeeBps  : Nat
-  hook         : PostHook
+  isPrivate      : Bool
+  sellAsset      : AssetId
+  sellMicro      : Nat
+  buyAsset       : AssetId
+  minBuyMicro    : Nat
+  makerFeeBps    : Nat
+  takerFeeBps    : Nat
+  orderBondMicro : Nat
+  minTxFeeMicro  : Nat
+  hook           : PostHook
   deriving Repr, DecidableEq, BEq
 
 structure DexFillResult where
@@ -146,12 +148,15 @@ structure DexFillResult where
   makerReceivesBuyMicro  : Nat
   protocolSellFeeMicro   : Nat
   protocolBuyFeeMicro    : Nat
+  fillerBondBountyMicro  : Nat
   executedHook           : PostHook
   deriving Repr, DecidableEq, BEq
 
-/-- Fill a DEX order with `takerBuyMicro` of `buyAsset`. Enforces minimum price and bps bounds. -/
+/-- Fill a DEX order with `takerBuyMicro` of `buyAsset`.
+    Enforces minimum price, bps bounds, AND Anti-Dust Order Bond (`orderBondMicro > minTxFeeMicro`)
+    paid as a liquidation/fill bounty to the party who clears the order from the book. -/
 def fillDexOrder (o : DexOrder) (takerBuyMicro : Nat) : Option DexFillResult :=
-  if takerBuyMicro < o.minBuyMicro || o.makerFeeBps > 10000 || o.takerFeeBps > 10000 then
+  if takerBuyMicro < o.minBuyMicro || o.makerFeeBps > 10000 || o.takerFeeBps > 10000 || o.orderBondMicro ≤ o.minTxFeeMicro then
     none
   else
     let buyFee := (takerBuyMicro * o.makerFeeBps) / 10000
@@ -161,6 +166,7 @@ def fillDexOrder (o : DexOrder) (takerBuyMicro : Nat) : Option DexFillResult :=
       makerReceivesBuyMicro  := takerBuyMicro - buyFee
       protocolSellFeeMicro   := sellFee
       protocolBuyFeeMicro    := buyFee
+      fillerBondBountyMicro  := o.orderBondMicro
       executedHook           := o.hook
     }
 
@@ -170,18 +176,20 @@ theorem dex_fill_rejects_underpayment (o : DexOrder) (takerBuyMicro : Nat)
     fillDexOrder o takerBuyMicro = none := by
   simp [fillDexOrder, hLow]
 
-/-- Theorem 5: DEX order fill strictly conserves BOTH `sellAsset` and `buyAsset` and preserves the committed `PostHook`. -/
+/-- Theorem 5: DEX order fill strictly conserves BOTH `sellAsset` and `buyAsset`, pays the Anti-Dust Bond bounty strictly above `minTxFeeMicro`, and preserves `PostHook`. -/
 theorem dex_fill_conserves_both_assets (o : DexOrder) (takerBuyMicro : Nat) (res : DexFillResult)
     (hOk : fillDexOrder o takerBuyMicro = some res) :
     res.takerReceivesSellMicro + res.protocolSellFeeMicro = o.sellMicro ∧
     res.makerReceivesBuyMicro + res.protocolBuyFeeMicro = takerBuyMicro ∧
+    res.fillerBondBountyMicro = o.orderBondMicro ∧
+    o.minTxFeeMicro < res.fillerBondBountyMicro ∧
     res.executedHook = o.hook := by
   unfold fillDexOrder at hOk
   split at hOk
   · contradiction
   · rename_i hNotBad
-    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_lt] at hNotBad
-    obtain ⟨⟨_, hMakerBps⟩, hTakerBps⟩ := hNotBad
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_lt, Nat.not_le] at hNotBad
+    obtain ⟨⟨⟨_, hMakerBps⟩, hTakerBps⟩, hBondGt⟩ := hNotBad
     injection hOk with hEq
     subst hEq
     have hBuyFeeLe : (takerBuyMicro * o.makerFeeBps) / 10000 ≤ takerBuyMicro := by
@@ -192,7 +200,7 @@ theorem dex_fill_conserves_both_assets (o : DexOrder) (takerBuyMicro : Nat) (res
       have h1 : o.sellMicro * o.takerFeeBps ≤ o.sellMicro * 10000 :=
         Nat.mul_le_mul_left o.sellMicro hTakerBps
       exact Nat.div_le_of_le_mul (by omega)
-    refine ⟨by simp only; omega, by simp only; omega, rfl⟩
+    refine ⟨by simp only; omega, by simp only; omega, rfl, hBondGt, rfl⟩
 
 /-! ## 4. Scheduled / Recurring Payments -/
 

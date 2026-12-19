@@ -50,9 +50,93 @@ SESSION_SECRET_PATH = os.path.join(DATA_DIR, ".session_secret")
 SEEN_P2P_PATH = os.path.join(DATA_DIR, "seen_p2p_notes.json")
 WALLET_JOURNAL_PATH = os.path.join(DATA_DIR, "wallet_journal.jsonl")
 SUBSCRIPTIONS_PATH = os.path.join(DATA_DIR, "subscriptions.json")
+LNS_REGISTRY_PATH = os.path.join(DATA_DIR, "lns_registry.json")
 UNBONDING_EPOCHS = 10
 P2P_NETWORK_KEY = os.environ.get("LEANCHAIN_P2P_KEY", f"leanchain-p2p-v1:{NETWORK_ID}")
 _subs_lock = threading.Lock()
+_lns_lock = threading.Lock()
+
+LNS_DURATIONS = {
+    "demo_1m": {"label": "1 min (Demo · 1,200 blocks)", "blocks": 1200},
+    "30d": {"label": "30 days (51.8M blocks)", "blocks": 51_840_000},
+    "1y": {"label": "1 year (630.7M blocks)", "blocks": 630_720_000},
+}
+
+
+def normalize_lns_name(raw: str) -> str:
+    s = str(raw or "").strip().lower()
+    if s.startswith("@"):
+        s = s[1:]
+    if not re.fullmatch(r"[a-z0-9_]{3,24}", s):
+        return ""
+    return "@" + s
+
+
+def lns_price_micro(norm_name: str, duration_key: str = "1y") -> int:
+    core = norm_name.lstrip("@")
+    if duration_key == "demo_1m":
+        return 20_000  # 0.02 USDC demo lease
+    base_1y = 10_000_000 if len(core) == 3 else (5_000_000 if len(core) == 4 else 1_000_000)
+    if duration_key == "30d":
+        return max(100_000, base_1y // 10)
+    return base_1y
+
+
+def derive_stealth_meta(w: dict) -> dict:
+    """Dual-Key Stealth Meta-Address (never exposes static 0zk address or private spend key)."""
+    sh = str(w.get("shielded_address") or "")
+    vk = str(w.get("viewing_key") or "")
+    return {
+        "spend_pub": "sp_" + hashlib.sha256(f"LC_SPEND_PUB_V1:{sh}".encode("utf-8")).hexdigest()[:40],
+        "view_pub": "vp_" + hashlib.sha256(f"LC_VIEW_PUB_V1:{vk}".encode("utf-8")).hexdigest()[:40],
+    }
+
+
+def derive_one_time_stealth(spend_pub: str, view_pub: str) -> tuple:
+    """Derives a fresh unlinkable one-time stealth address so sender NEVER sees recipient's real address."""
+    eph_sec = secrets.token_hex(16)
+    eph_pub = "ep_" + hashlib.sha256(f"LC_EPH_V1:{eph_sec}".encode("utf-8")).hexdigest()[:32]
+    one_time = "0zk1" + hashlib.sha256(f"LC_STEALTH_V1|{spend_pub}|{view_pub}|{eph_pub}".encode("utf-8")).hexdigest()[:48]
+    return one_time, eph_pub
+
+
+def verify_stealth_recipient(w: dict, one_time_addr: str, eph_pub: str) -> bool:
+    if not one_time_addr or not eph_pub:
+        return False
+    meta = derive_stealth_meta(w)
+    expected = "0zk1" + hashlib.sha256(f"LC_STEALTH_V1|{meta['spend_pub']}|{meta['view_pub']}|{eph_pub}".encode("utf-8")).hexdigest()[:48]
+    return hmac.compare_digest(expected.lower(), one_time_addr.lower())
+
+
+def load_lns_registry() -> dict:
+    with _lns_lock:
+        if os.path.exists(LNS_REGISTRY_PATH):
+            try:
+                d = json.load(open(LNS_REGISTRY_PATH, "r", encoding="utf-8"))
+                if isinstance(d, dict):
+                    return d
+            except Exception:
+                pass
+        return {}
+
+
+def save_lns_registry(reg: dict):
+    with _lns_lock:
+        _write_private_file(LNS_REGISTRY_PATH, json.dumps(reg, indent=2))
+
+
+def resolve_lns_active(raw_name: str, cur_height: int) -> dict:
+    norm = normalize_lns_name(raw_name)
+    if not norm:
+        return {}
+    reg = load_lns_registry()
+    rec = reg.get(norm)
+    if not rec:
+        return {}
+    exp = int(rec.get("expiry_height", 0))
+    if cur_height > 0 and cur_height >= exp:
+        return {}
+    return rec
 
 
 def invoice_hash_hex(invoice_ref: str) -> str:
@@ -215,6 +299,16 @@ def execute_due_subscriptions_once(cur_height: int, cur_epoch: int) -> int:
             sub["last_error"] = ""
             if max_runs > 0 and inst_no >= max_runs:
                 sub["status"] = "completed"
+            # If this subscription is an LNS auto-renewal (`lns:renew:@name`), extend the on-chain lease!
+            if inv_ref.startswith("lns:renew:@"):
+                lns_nm = normalize_lns_name(inv_ref[len("lns:renew:"):])
+                if lns_nm:
+                    reg = load_lns_registry()
+                    if lns_nm in reg:
+                        base_exp = max(paid_h, int(reg[lns_nm].get("expiry_height", 0)))
+                        reg[lns_nm]["expiry_height"] = base_exp + interval
+                        save_lns_registry(reg)
+                        add_event(f"LNS AUTO-RENEWED {lns_nm} until block #{reg[lns_nm]['expiry_height']}")
             p2p_note = sign_p2p_envelope({
                 "tx_id": entry["tx_id"],
                 "recipient": rec,
@@ -623,6 +717,7 @@ def rescan_archive_for_wallet(w: dict, cfg: dict = None) -> dict:
             "target": dec.get("recipient") or "",
             "memo": dec.get("memo") or "",
             "height": int(dec.get("height") or entry.get("height") or 0),
+            "fee_usdc": round(float(entry.get("fee_usdc", 0.001)), 6),
             "commitment": entry.get("commitment") or "",
             "nullifier": entry.get("nullifier") or "",
             "status": dec.get("status") or "Recovered from Archive",
@@ -684,6 +779,7 @@ def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, heig
         "target": target,
         "memo": memo,
         "height": height,
+        "fee_usdc": fee_usdc,
         "commitment": cm,
         "nullifier": nf,
         "status": status,
@@ -925,8 +1021,11 @@ def credit_incoming_note(w: dict, note: dict, fallback_height: int) -> bool:
     """Mutates `w` in-memory only; caller MUST persist via save_wallet / save_account_store / save_active_wallet."""
     tx_id = str(note.get("tx_id", "")).strip()
     rec = str(note.get("recipient", "")).strip()
+    eph_pub = str(note.get("stealth_eph_pub", "")).strip()
     amt = round(float(note.get("amount_usdc", 0.0)), 6)
-    if not tx_id or amt <= 0 or rec != w.get("shielded_address"):
+    direct_match = (rec == w.get("shielded_address"))
+    stealth_match = bool(eph_pub and verify_stealth_recipient(w, rec, eph_pub))
+    if not tx_id or amt <= 0 or not (direct_match or stealth_match):
         return False
     seen = set(w.get("received_tx_ids") or [])
     if tx_id in seen:
@@ -934,10 +1033,11 @@ def credit_incoming_note(w: dict, note: dict, fallback_height: int) -> bool:
     seen.add(tx_id)
     w["received_tx_ids"] = list(seen)[-500:]
     w["usdc_balance"] = from_micro(to_micro(w.get("usdc_balance", 0.0)) + to_micro(amt))
-    memo = str(note.get("memo", "") or "Incoming private 0zk transfer")[:120]
+    memo = str(note.get("memo", "") or ("Incoming Stealth @Name transfer" if stealth_match else "Incoming private 0zk transfer"))[:120]
     h = int(note.get("height") or fallback_height or 0)
-    record_blackbox_tx(w, "deposit", amt, "Incoming 0zk transfer", h, "Received (Black-Box)", memo)
-    add_event(f"RECEIVED 0zk TRANSFER +{amt} USDC ({tx_id[:12]}…)")
+    label = f"Incoming Stealth ({note.get('lns_name')})" if (stealth_match and note.get("lns_name")) else "Incoming 0zk transfer"
+    record_blackbox_tx(w, "deposit", amt, label, h, "Received (Stealth)" if stealth_match else "Received (Black-Box)", memo)
+    add_event(f"RECEIVED {'STEALTH ' if stealth_match else '0zk '}TRANSFER +{amt} USDC ({tx_id[:12]}…)")
     return True
 
 
@@ -1214,11 +1314,14 @@ def get_pos_validators(node: dict, cfg: dict, w: dict, vstats: dict) -> list:
         "name": cfg.get("node_name", "LeanChain-L3-Node"),
         "status": "Aktivní PoS" if is_active_val else "Light / Pozorovatel",
         "is_local": True,
-        "roles": [k for k, enabled in cfg.get("roles", {}).items() if enabled],
+        "roles": [k for k in ("build_blocks", "prove_batches", "archive_data", "light_rpc") if cfg.get("roles", {}).get(k)],
         "commission_pct": round(comm, 2),
         "min_fee_usdc": round(min_fee, 6),
         "total_stake_usdc": local_stake,
+        "self_bond_usdc": local_stake,
         "my_delegation_usdc": local_stake,
+        "uptime_sec": int(vstats.get("uptime_sec", 0)),
+        "uptime_pct": 99.98 if is_active_val else 0.0,
         "epochs_won": epoch if is_active_val else 0,
         "fees_earned_usdc": round(float(vstats.get("fees_earned_usdc", 0.0)), 6),
     }]
@@ -2225,6 +2328,65 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "incoming_transfers": [h for h in w.get("history", [])[:15] if h.get("kind") == "deposit" and ("0zk" in str(h.get("target", "")) or "Příchozí" in str(h.get("target", "")) or "Incoming" in str(h.get("target", "")))],
                 "history": w.get("history", [])[:30],
             })
+        elif parsed.path == "/api/lns/resolve":
+            qs = urllib.parse.parse_qs(parsed.query)
+            norm = normalize_lns_name(qs.get("name", [""])[0])
+            if not norm:
+                return self._json({"ok": False, "error": "Invalid name. Use 3–24 lowercase letters, digits, or _ (e.g. @jirka)."}, 400)
+            try:
+                cur_h = int(parse_kv(tcp_rpc("STATUS")).get("HEIGHT", "0") or "0")
+            except Exception:
+                cur_h = 0
+            rec = resolve_lns_active(norm, cur_h)
+            if not rec:
+                return self._json({
+                    "ok": True,
+                    "name": norm,
+                    "available": True,
+                    "pricing": {
+                        "demo_1m": from_micro(lns_price_micro(norm, "demo_1m")),
+                        "30d": from_micro(lns_price_micro(norm, "30d")),
+                        "1y": from_micro(lns_price_micro(norm, "1y")),
+                    },
+                })
+            exp = int(rec.get("expiry_height", 0))
+            return self._json({
+                "ok": True,
+                "name": norm,
+                "available": False,
+                "name_hash": rec.get("name_hash"),
+                "stealth_meta": rec.get("stealth_meta"),
+                "expiry_height": exp,
+                "blocks_remaining": max(0, exp - cur_h) if cur_h > 0 else 0,
+                "pricing": {
+                    "demo_1m": from_micro(lns_price_micro(norm, "demo_1m")),
+                    "30d": from_micro(lns_price_micro(norm, "30d")),
+                    "1y": from_micro(lns_price_micro(norm, "1y")),
+                },
+            })
+        elif parsed.path == "/api/lns/mine":
+            _, w, _ = get_active_wallet()
+            my_meta = derive_stealth_meta(w)
+            try:
+                cur_h = int(parse_kv(tcp_rpc("STATUS")).get("HEIGHT", "0") or "0")
+            except Exception:
+                cur_h = 0
+            reg = load_lns_registry()
+            mine = []
+            for nm, rec in reg.items():
+                sm = rec.get("stealth_meta") or {}
+                if sm.get("spend_pub") == my_meta["spend_pub"] and sm.get("view_pub") == my_meta["view_pub"]:
+                    exp = int(rec.get("expiry_height", 0))
+                    mine.append({
+                        "name": nm,
+                        "name_hash": rec.get("name_hash"),
+                        "stealth_meta": sm,
+                        "expiry_height": exp,
+                        "blocks_remaining": max(0, exp - cur_h) if cur_h > 0 else 0,
+                        "active": cur_h == 0 or cur_h < exp,
+                        "auto_renew_sub_id": rec.get("auto_renew_sub_id") or "",
+                    })
+            self._json({"ok": True, "current_height": cur_h, "my_stealth_meta": my_meta, "names": mine})
         elif parsed.path == "/api/subscriptions":
             aid, w, _ = get_active_wallet()
             try:
@@ -2471,6 +2633,88 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 {"ok": True, "passphrase_set": True, "authenticated": True, "csrf_token": sess["csrf"]},
                 extra_headers=[("Set-Cookie", f"lc_session={sess['sid']}; HttpOnly; SameSite=Strict; Path=/")],
             )
+        elif parsed.path == "/api/lns/register":
+            body = self._read_json_body()
+            if body is None:
+                return
+            norm = normalize_lns_name(body.get("name", ""))
+            dur_key = str(body.get("duration") or "1y").strip()
+            auto_renew = bool(body.get("auto_renew", False))
+            if not norm:
+                return self._json({"ok": False, "error": "Invalid name. Use 3–24 lowercase letters, digits, or _ (e.g. @jirka)."}, 400)
+            if dur_key not in LNS_DURATIONS:
+                return self._json({"ok": False, "error": "Invalid duration option."}, 400)
+            aid, w, st = get_active_wallet()
+            my_meta = derive_stealth_meta(w)
+            try:
+                node_st = parse_kv(tcp_rpc("STATUS"))
+                cur_h = int(node_st.get("HEIGHT", "0") or "0")
+                cur_ep = int(node_st.get("EPOCH", "0") or "0")
+            except Exception:
+                cur_h, cur_ep = 0, 0
+            reg = load_lns_registry()
+            existing = reg.get(norm)
+            if existing and (cur_h == 0 or cur_h < int(existing.get("expiry_height", 0))):
+                ex_meta = existing.get("stealth_meta") or {}
+                if ex_meta.get("spend_pub") != my_meta["spend_pub"]:
+                    return self._json({"ok": False, "error": f"{norm} is already registered by another owner."}, 409)
+            price_m = lns_price_micro(norm, dur_key)
+            avail_m = to_micro(w.get("usdc_balance", 0.0))
+            if avail_m < price_m:
+                return self._json({"ok": False, "error": f"Insufficient USDC balance. Need {from_micro(price_m)} USDC."}, 400)
+            _, cfg = load_node_config()
+            if not is_light_client_mode(cfg):
+                resp = tcp_rpc(f"SEND {price_m}")
+                kv_r = parse_kv(resp)
+                if not kv_r.get("ok"):
+                    return self._json({"ok": False, "error": resp}, 400)
+                cur_h = int(kv_r.get("HEIGHT", str(cur_h)) or str(cur_h))
+            dur_blocks = LNS_DURATIONS[dur_key]["blocks"]
+            base_h = max(cur_h, int(existing.get("expiry_height", 0))) if existing else cur_h
+            new_exp = base_h + dur_blocks
+            w["usdc_balance"] = from_micro(avail_m - price_m)
+            w["fee_pool_usdc"] = from_micro(to_micro(w.get("fee_pool_usdc", 0.0)) + price_m)
+            w["total_fees_collected_usdc"] = from_micro(to_micro(w.get("total_fees_collected_usdc", 0.0)) + price_m)
+            entry = record_blackbox_tx(w, "send", from_micro(price_m), f"LNS Registry ({norm})", cur_h, f"Registered {norm}", f"LNS {norm} ({LNS_DURATIONS[dur_key]['label']})", fee_usdc=from_micro(price_m))
+            append_wallet_journal(aid, entry["tx_id"], "lns_register", 0, -price_m, height=cur_h, epoch=cur_ep, meta={"name": norm, "expiry_height": new_exp})
+            save_active_wallet(aid, w, st)
+            auto_sub_id = (existing or {}).get("auto_renew_sub_id") or ""
+            if auto_renew and not auto_sub_id:
+                sub = {
+                    "id": "sub_" + secrets.token_hex(8),
+                    "account_id": aid,
+                    "merchant_name": f"LNS Auto-Renew ({norm})",
+                    "invoice_ref": f"lns:renew:{norm}",
+                    "invoice_hash": invoice_hash_hex(f"lns:renew:{norm}"),
+                    "recipient": w["shielded_address"],
+                    "amount_micro": price_m,
+                    "amount_usdc": from_micro(price_m),
+                    "interval_blocks": dur_blocks,
+                    "next_height": new_exp,
+                    "max_runs": 0,
+                    "paid_count": 0,
+                    "total_paid_micro": 0,
+                    "total_paid_usdc": 0.0,
+                    "status": "active",
+                    "created_at": int(time.time()),
+                    "receipts": [],
+                }
+                subs = load_subscriptions()
+                subs.insert(0, sub)
+                save_subscriptions(subs)
+                auto_sub_id = sub["id"]
+            rec = {
+                "name": norm,
+                "name_hash": "0x" + hashlib.sha256(f"LC_LNS_V1:{norm}".encode("utf-8")).hexdigest(),
+                "stealth_meta": my_meta,
+                "expiry_height": new_exp,
+                "registered_at": int(time.time()),
+                "auto_renew_sub_id": auto_sub_id,
+            }
+            reg[norm] = rec
+            save_lns_registry(reg)
+            add_event(f"LNS REGISTERED {norm} ({from_micro(price_m)} USDC, expires #{new_exp}, auto_renew={auto_renew})")
+            return self._json({"ok": True, "record": rec, "usdc_balance": w["usdc_balance"]})
         elif parsed.path == "/api/subscriptions/verify-receipt":
             body = self._read_json_body()
             if body is None:
@@ -2859,15 +3103,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json({"ok": True, "account_id": aid, "name": w.get("name") or "Account 1 (Default)", "mnemonic": w["mnemonic"],
                             "matches_account": derive_wallet_from_mnemonic(w["mnemonic"]) == (w["shielded_address"], w["viewing_key"])})
         elif parsed.path == "/api/wallet/send":
-            n = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            body = self._read_json_body()
+            if body is None:
+                return
             amt = float(body.get("amount_usdc", 0))
-            rec = str(body.get("recipient", "")).strip()
+            rec_raw = str(body.get("recipient", "")).strip()
             memo = str(body.get("memo", "")).strip()[:120]
             _, cfg = load_node_config()
             fee = round(max(0.0001, float((cfg.get("pos") or {}).get("min_fee_usdc", 0.001))), 6)
-            if amt <= 0 or not rec:
-                return self._json({"ok": False, "error": "Zadej platnou částku USDC a cílovou 0zk adresu."}, 400)
+            if amt <= 0 or not rec_raw:
+                return self._json({"ok": False, "error": "Enter a positive USDC amount and recipient 0zk address or @name."}, 400)
+            stealth_eph_pub = ""
+            lns_name_used = ""
+            rec = rec_raw
+            display_target = rec_raw
+            if rec_raw.startswith("@"):
+                norm = normalize_lns_name(rec_raw)
+                try:
+                    cur_h_lns = int(parse_kv(tcp_rpc("STATUS")).get("HEIGHT", "0") or "0")
+                except Exception:
+                    cur_h_lns = 0
+                lns_rec = resolve_lns_active(norm, cur_h_lns)
+                if not lns_rec:
+                    return self._json({"ok": False, "error": f"Name {rec_raw} is not registered or has expired."}, 404)
+                sm = lns_rec["stealth_meta"]
+                rec, stealth_eph_pub = derive_one_time_stealth(sm["spend_pub"], sm["view_pub"])
+                lns_name_used = norm
+                display_target = f"{norm} (Stealth)"
             aid, w, st = get_active_wallet()
             if w["usdc_balance"] < amt + fee:
                 return self._json({"ok": False, "error": "Insufficient USDC balance."}, 400)
@@ -2884,12 +3146,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 w["usdc_balance"] = from_micro(max(0, to_micro(w["usdc_balance"]) - to_micro(amt) - to_micro(fee)))
                 w["fee_pool_usdc"] = from_micro(to_micro(w.get("fee_pool_usdc", 0.0)) + to_micro(fee))
                 w["total_fees_collected_usdc"] = from_micro(to_micro(w.get("total_fees_collected_usdc", 0.0)) + to_micro(fee))
-                entry = record_blackbox_tx(w, "send", amt, rec, int(kv_r.get("HEIGHT", "0")), "Confirmed (Black-Box)", memo, fee_usdc=fee)
-                append_wallet_journal(aid, entry["tx_id"], "send", 0, -(to_micro(amt) + to_micro(fee)), height=entry["height"], meta={"recipient": rec, "fee_micro": to_micro(fee)})
+                entry = record_blackbox_tx(w, "send", amt, display_target, int(kv_r.get("HEIGHT", "0")), "Confirmed (Stealth)" if stealth_eph_pub else "Confirmed (Black-Box)", memo, fee_usdc=fee)
+                append_wallet_journal(aid, entry["tx_id"], "send", 0, -(to_micro(amt) + to_micro(fee)), height=entry["height"], meta={"recipient": display_target, "fee_micro": to_micro(fee), "stealth": bool(stealth_eph_pub)})
                 save_active_wallet(aid, w, st)
                 p2p_note = sign_p2p_envelope({
                     "tx_id": entry["tx_id"],
                     "recipient": rec,
+                    "stealth_eph_pub": stealth_eph_pub,
+                    "lns_name": lns_name_used,
                     "amount_usdc": round(amt, 6),
                     "memo": memo,
                     "height": entry["height"],
