@@ -14,7 +14,7 @@ ENV PATH="/root/.elan/bin:${PATH}"
 WORKDIR /app
 COPY lean-toolchain lakefile.lean ./
 COPY c/ ./c/
-COPY Crypto.lean Network.lean Storage.lean Types.lean State.lean Consensus.lean L3Proofs.lean Proofs.lean Main.lean ./
+COPY Crypto.lean Network.lean Storage.lean Types.lean State.lean Consensus.lean L3Proofs.lean Covenants.lean Proofs.lean Main.lean ./
 
 RUN lake build
 
