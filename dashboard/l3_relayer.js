@@ -332,10 +332,25 @@ async function main() {
           ["string", "uint256", "uint64", "uint64", "bytes32", "bytes32", "bytes32", "bytes32", "bytes32", "uint64"],
           ["LEANCHAIN_L3_BATCH_V1", L3_CHAIN_ID, onChainH, l3H, prevRoot, newRoot, cmRoot, nfRoot, wdRoot, processedDeposits]
         );
-        const sig = await wallet.signMessage(ethers.getBytes(digest));
+        // Threshold M-of-N proof assembly (sorted strictly ascending by signer address for LeanChainQuorumVerifier)
+        const extraKeys = (process.env.L3_EXTRA_SIGNER_KEYS || "").split(",").map((s) => s.trim()).filter(Boolean);
+        const quorumWallets = [wallet, ...extraKeys.map((k) => new ethers.Wallet(k))];
+        const uniqueWallets = [];
+        const seenAddr = new Set();
+        for (const w of quorumWallets) {
+          const a = w.address.toLowerCase();
+          if (!seenAddr.has(a)) { seenAddr.add(a); uniqueWallets.push(w); }
+        }
+        uniqueWallets.sort((a, b) => (BigInt(a.address) < BigInt(b.address) ? -1 : 1));
+        const sigParts = [];
+        for (const w of uniqueWallets) {
+          sigParts.push(await w.signMessage(ethers.getBytes(digest)));
+        }
+        const sig = ethers.concat(sigParts);
         const tx = await rollup.submitBatch(l3H, newRoot, cmRoot, nfRoot, wdRoot, processedDeposits, sig);
-        console.log(`[l3-relayer] Settling L3 batch #${onChainH} -> #${l3H} | tx=${tx.hash}`);
+        console.log(`[l3-relayer] Settling L3 batch #${onChainH} -> #${l3H} (${uniqueWallets.length} sig(s)) | tx=${tx.hash}`);
         const rcpt = await tx.wait();
+        if (!rcpt || rcpt.status !== 1) throw new Error(`submitBatch reverted: ${tx.hash}`);
         console.log(`[l3-relayer] SETTLED on Arbitrum! block=${rcpt.blockNumber} gasUsed=${rcpt.gasUsed}`);
         try {
           const hist = readJsonSafe(settleHistPath, []);
@@ -361,14 +376,16 @@ async function main() {
             const escrow = await rollup.totalEscrowedUSDC();
             if (escrow >= amtBig) {
               const txWd = await rollup.withdrawUSDC(l3H, escrowRecipient, amtBig, toBytes32(activeWd.nullifier), []);
-              await txWd.wait();
+              const wdRcpt = await txWd.wait();
+              if (!wdRcpt || wdRcpt.status !== 1) throw new Error(`withdrawUSDC reverted: ${txWd.hash}`);
               activeWd.arb_tx = txWd.hash;
               if (isCctpWd) {
                 const dest = CCTP_CHAINS[activeWd.dest_chain];
                 const allow = await arbUsdc.allowance(wallet.address, CCTP_TOKEN_MESSENGER_V2);
                 if (allow < amtBig) {
-                  const apTx = await arbUsdc.approve(CCTP_TOKEN_MESSENGER_V2, ethers.MaxUint256);
-                  await apTx.wait();
+                  const apTx = await arbUsdc.approve(CCTP_TOKEN_MESSENGER_V2, amtBig);
+                  const apRcpt = await apTx.wait();
+                  if (!apRcpt || apRcpt.status !== 1) throw new Error(`USDC approve reverted: ${apTx.hash}`);
                 }
                 const maxFee = amtBig / 1000n > 1000n ? amtBig / 1000n : 1000n;
                 const burnTx = await arbTm.depositForBurn(
@@ -380,7 +397,8 @@ async function main() {
                   maxFee,
                   1000
                 );
-                await burnTx.wait();
+                const burnRcpt = await burnTx.wait();
+                if (!burnRcpt || burnRcpt.status !== 1) throw new Error(`depositForBurn reverted: ${burnTx.hash}`);
                 activeWd.cctp_burn_tx = burnTx.hash;
                 activeWd.cctp_status = "attesting";
                 console.log(`[l3-relayer] CCTP Burned ${activeWd.amount_usdc} USDC on Arbitrum -> ${dest.name} (${activeWd.recipient}) | tx=${burnTx.hash}`);
