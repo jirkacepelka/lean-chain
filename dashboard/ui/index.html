@@ -3859,8 +3859,8 @@ async function subscriptionsPage(){
 function securityPage(){
  const g=generation
  workflow('Security & Keys',`<p>${esc(wallet.account_name)} · ${esc(short(activeShielded()))}</p>
- <h3>Master Viewing Key</h3><p>Not returned in routine API responses. Reveal only when you need to decrypt full account history. Share a single-TX key instead.</p>
- <button id="vkRevealBtn">Reveal Master Viewing Key</button><div class="stack" id="vkArea"></div>
+ <h3>Master Viewing Key &amp; Archive Rescan</h3><p>Not returned in routine API responses. Reveal only when you need to decrypt full account history, or rescan the encrypted archive to rebuild history from your Viewing Key.</p>
+ <div class="row"><button id="vkRevealBtn">Reveal Master Viewing Key</button><button id="rescanBtn" type="button">Rescan Archive</button></div><div class="stack" id="vkArea"></div>
  <h3>12-Word Recovery Seed</h3><p>Anyone with these words can control your account. Stop screen sharing and keep the backup offline. Verify recovery before funding.</p>
  <button id="seedBtn">Reveal recovery seed</button><div class="stack" id="seedWords"></div>
  <h3>Operator Session Lock (LAN Protection)</h3>
@@ -3894,6 +3894,10 @@ function securityPage(){
   $('hideVk').onclick=hide
   setTimeout(hide,30000)
  })
+ $('rescanBtn').onclick=e=>action(e.currentTarget,async()=>{
+  const r=await api('wallet/rescan',{})
+  toast(`Archive rescan complete: scanned ${r.scanned} encrypted TXs, recovered ${r.recovered} for this account.`)
+ },'modalError')
  $('seedBtn').onclick=()=>confirmOp('Reveal recovery seed?', '<p>Only continue in private. Never send these words to anyone.</p>',async()=>{
  const d=await api('wallet/accounts/reveal-seed',{confirm:true})
  if(g!==generation||document.hidden||d.account_id!==wallet.active_account_id)return

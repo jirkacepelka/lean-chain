@@ -18,6 +18,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify zero Lean proof placeholders (sorry) and zero custom axioms
+        run: |
+          if grep -rnE '^\s*(sorry|axiom\b)' *.lean; then
+            echo "ERROR: Found sorry or custom axiom declaration in Lean files!"
+            exit 1
+          fi
+          echo "Formal verification source gate passed: 0 sorry, 0 custom axioms."
+
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
@@ -45,4 +53,16 @@ jobs:
           docker rm "$CID"
           tar -czf leanchain-ui.tar.gz -C dashboard server.py l3_relayer.js ui
           sha256sum leanchain-linux-amd64 leanchain-ui.tar.gz > SHA256SUMS.txt
-          gh release upload "${{ github.event.release.tag_name }}" leanchain-linux-amd64 leanchain-ui.tar.gz SHA256SUMS.txt --clobber
+          BIN_SHA=$(sha256sum leanchain-linux-amd64 | awk '{print $1}')
+          UI_SHA=$(sha256sum leanchain-ui.tar.gz | awk '{print $1}')
+          cat > RELEASE_MANIFEST.json <<EOF
+          {
+            "version": "${{ github.event.release.tag_name }}",
+            "commit_sha": "${{ github.sha }}",
+            "artifacts": {
+              "leanchain-linux-amd64": { "sha256": "$BIN_SHA" },
+              "leanchain-ui.tar.gz": { "sha256": "$UI_SHA" }
+            }
+          }
+          EOF
+          gh release upload "${{ github.event.release.tag_name }}" leanchain-linux-amd64 leanchain-ui.tar.gz SHA256SUMS.txt RELEASE_MANIFEST.json --clobber

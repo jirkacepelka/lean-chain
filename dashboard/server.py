@@ -336,6 +336,11 @@ def _write_private_file(path: str, content: str):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(content)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except Exception:
+            pass
     try:
         os.chmod(tmp, 0o600)
     except Exception:
@@ -506,8 +511,127 @@ def save_tx_index(items: list):
     os.makedirs(DATA_DIR, exist_ok=True)
     tmp = TX_INDEX_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(items[:200], f, indent=2)
+        json.dump(items[:2000], f, indent=2)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except Exception:
+            pass
     os.replace(tmp, TX_INDEX_PATH)
+
+
+def _ctr_keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
+    out = bytearray()
+    ctr = 0
+    while len(out) < length:
+        out.extend(hashlib.sha256(enc_key + nonce + struct.pack("<I", ctr)).digest())
+        ctr += 1
+    return bytes(out[:length])
+
+
+def aead_encrypt_tx(tx_vk: str, tx_id: str, plaintext: bytes) -> tuple:
+    """Encrypt-then-MAC (H1): 128-bit random nonce + SHA256-CTR + HMAC-SHA256 tag."""
+    nonce = secrets.token_bytes(16)
+    enc_key = hmac.new(tx_vk.encode("utf-8"), b"LC_ENC_V2|" + nonce, hashlib.sha256).digest()
+    mac_key = hmac.new(tx_vk.encode("utf-8"), b"LC_MAC_V2|" + nonce, hashlib.sha256).digest()
+    ks = _ctr_keystream(enc_key, nonce, len(plaintext))
+    ct = bytes(a ^ b for a, b in zip(plaintext, ks))
+    tag = hmac.new(mac_key, nonce + tx_id.encode("utf-8") + ct, hashlib.sha256).hexdigest()
+    return nonce.hex(), "0x" + ct.hex(), tag
+
+
+def aead_decrypt_tx(tx_vk: str, tx_id: str, nonce_hex: str, ct_hex: str, mac_tag: str):
+    """Constant-time MAC verification BEFORE decryption (H1)."""
+    try:
+        nonce = bytes.fromhex(nonce_hex)
+        ct = bytes.fromhex(ct_hex.replace("0x", ""))
+    except Exception:
+        return None
+    mac_key = hmac.new(tx_vk.encode("utf-8"), b"LC_MAC_V2|" + nonce, hashlib.sha256).digest()
+    expected = hmac.new(mac_key, nonce + tx_id.encode("utf-8") + ct, hashlib.sha256).hexdigest()
+    if not mac_tag or not hmac.compare_digest(expected, mac_tag.lower()):
+        return None
+    enc_key = hmac.new(tx_vk.encode("utf-8"), b"LC_ENC_V2|" + nonce, hashlib.sha256).digest()
+    ks = _ctr_keystream(enc_key, nonce, len(ct))
+    plain = bytes(a ^ b for a, b in zip(ct, ks))
+    try:
+        return json.loads(plain.decode("utf-8"))
+    except Exception:
+        return None
+
+
+def try_decrypt_archived_tx(entry: dict, viewing_key: str):
+    """Trial decryption for both single-TX viewing keys (txvk_*) and master viewing keys (vk_*)."""
+    real_tx_id = str(entry.get("tx_id") or "")
+    if not real_tx_id or not viewing_key:
+        return None
+    candidates = [viewing_key]
+    if not viewing_key.startswith("txvk_"):
+        candidates.append(derive_tx_viewing_key(viewing_key, real_tx_id))
+    # v2 AEAD Encrypt-then-MAC (no owner_vk_hash needed -> unlinkable!)
+    if entry.get("enc_version") == 2 and entry.get("nonce_hex") and entry.get("mac_tag"):
+        for cand in candidates:
+            dec = aead_decrypt_tx(cand, real_tx_id, entry["nonce_hex"], entry.get("ciphertext_hex", ""), entry["mac_tag"])
+            if dec is not None:
+                return dec
+        return None
+    # Legacy v1 fallback for pre-v6.5.0 archived transactions
+    vk_h = hashlib.sha256(viewing_key.encode()).hexdigest()
+    tx_vk = None
+    if vk_h == entry.get("tx_vk_hash"):
+        tx_vk = viewing_key
+    elif vk_h == entry.get("owner_vk_hash"):
+        tx_vk = derive_tx_viewing_key(viewing_key, real_tx_id)
+    if not tx_vk:
+        return None
+    try:
+        ct = bytes.fromhex(entry.get("ciphertext_hex", "").replace("0x", ""))
+        ks = hashlib.sha256(tx_vk.encode()).digest()
+        plain = bytes(b ^ ks[i % len(ks)] for i, b in enumerate(ct))
+        return json.loads(plain.decode("utf-8"))
+    except Exception:
+        return None
+
+
+def rescan_archive_for_wallet(w: dict, cfg: dict = None) -> dict:
+    """M1: Reconstructs wallet transaction history directly from the encrypted archive via trial decryption."""
+    vk = str(w.get("viewing_key") or "").strip()
+    if not vk:
+        return {"scanned": 0, "recovered": 0, "total_history": len(w.get("history") or [])}
+    archive = load_tx_index()
+    if cfg and is_light_client_mode(cfg):
+        peer = fetch_peer_json(cfg, "/api/txs?limit=500")
+        if peer and isinstance(peer.get("txs"), list):
+            seen_ids = {x.get("tx_id") for x in archive}
+            for pt in peer["txs"]:
+                if pt.get("tx_id") not in seen_ids:
+                    archive.append(pt)
+    existing_ids = {h.get("tx_id") for h in (w.get("history") or []) if h.get("tx_id")}
+    recovered = 0
+    for entry in archive:
+        tx_id = entry.get("tx_id")
+        if not tx_id or tx_id in existing_ids:
+            continue
+        dec = try_decrypt_archived_tx(entry, vk)
+        if dec is None:
+            continue
+        w.setdefault("history", []).append({
+            "tx_id": tx_id,
+            "time": entry.get("time") or time.strftime("%H:%M:%S"),
+            "kind": dec.get("kind") or "send",
+            "amount_usdc": round(float(dec.get("amount_usdc", 0.0)), 6),
+            "target": dec.get("recipient") or "",
+            "memo": dec.get("memo") or "",
+            "height": int(dec.get("height") or entry.get("height") or 0),
+            "commitment": entry.get("commitment") or "",
+            "nullifier": entry.get("nullifier") or "",
+            "status": dec.get("status") or "Recovered from Archive",
+        })
+        existing_ids.add(tx_id)
+        recovered += 1
+    if recovered > 0:
+        w["history"].sort(key=lambda x: int(x.get("height", 0)), reverse=True)
+    return {"scanned": len(archive), "recovered": recovered, "total_history": len(w.get("history") or [])}
 
 
 def derive_tx_viewing_key(master_vk: str, tx_id: str) -> str:
@@ -530,10 +654,9 @@ def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, heig
         "status": status,
     }).encode("utf-8")
     tx_vk = derive_tx_viewing_key(w["viewing_key"], tx_id)
-    keystream = hashlib.sha256(tx_vk.encode()).digest()
-    ct_bytes = bytes(b ^ keystream[i % len(keystream)] for i, b in enumerate(plain))
-    ct_hex = "0x" + ct_bytes.hex()
+    nonce_hex, ct_hex, mac_tag = aead_encrypt_tx(tx_vk, tx_id, plain)
 
+    # H1 metadata minimization: NO owner_vk_hash in public archive index (100% unlinkable across TXs!)
     pub_entry = {
         "tx_id": tx_id,
         "height": height,
@@ -542,11 +665,12 @@ def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, heig
         "fee_usdc": fee_usdc,
         "commitment": cm,
         "nullifier": nf,
+        "enc_version": 2,
+        "nonce_hex": nonce_hex,
         "ciphertext_hex": ct_hex,
-        "ciphertext_bytes": len(ct_bytes),
-        "proof_type": "Ed25519 + X25519 Black-Box",
-        "owner_vk_hash": hashlib.sha256(w["viewing_key"].encode()).hexdigest(),
-        "tx_vk_hash": hashlib.sha256(tx_vk.encode()).hexdigest(),
+        "mac_tag": mac_tag,
+        "ciphertext_bytes": len(plain),
+        "proof_type": "AEAD-EtM + Ed25519 Black-Box",
     }
     idx = load_tx_index()
     idx.insert(0, pub_entry)
@@ -749,6 +873,11 @@ def save_wallet(w: dict):
         tmp = WALLET_PATH + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(w, f, indent=2)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except Exception:
+                pass
         os.replace(tmp, WALLET_PATH)
 
 
@@ -1924,6 +2053,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 block.update(block_metadata(h, cfg))
                 block["blockTimeMs"] = int(status["BLOCK_TIME_MS"])
                 block["finalized"] = h <= int(status["FINALIZED"])
+                block["clock_source"] = "monotonic_node_clock"
+                block["arbitrum_settled"] = h <= int(get_arb_l3_state(cfg).get("l3_height", 0))
                 block["transactions"] = [{"tx_id": t["tx_id"], "fee_usdc": t.get("fee_usdc")}
                                          for t in load_tx_index() if t.get("height") == h and t.get("tx_id")]
                 self._json({"ok": True, "block": block})
@@ -2148,7 +2279,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path == "/api/p2p/inbox":
             qs = urllib.parse.parse_qs(parsed.query)
             rec = qs.get("recipient", [""])[0].strip()
-            notes = [n for n in load_p2p_notes() if not rec or n.get("recipient") == rec][:50]
+            if not re.fullmatch(r"0zk1[0-9a-fA-F]{16,96}", rec):
+                return self._json({"ok": False, "error": "Explicit recipient 0zk1… address is required."}, 400)
+            notes = [n for n in load_p2p_notes() if n.get("recipient") == rec][:50]
             self._json({"ok": True, "notes": notes})
         elif parsed.path == "/api/validators":
             _, cfg = load_node_config()
@@ -2531,32 +2664,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 add_event("Settings saved live (zero restart).")
             self._json({"ok": True, "configured": True, "restarted": needs_restart, "config": redact_config(merged), "snapshot_sync": snap_res})
         elif parsed.path == "/api/tx/decrypt":
-            n = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            body = self._read_json_body()
+            if body is None:
+                return
             tx_id = str(body.get("tx_id", "")).strip()
             vk = str(body.get("viewing_key", "")).strip()
             if not tx_id or not vk:
-                return self._json({"ok": False, "error": "Zadej tx_id a viewing_key."}, 400)
+                return self._json({"ok": False, "error": "Provide tx_id and viewing_key."}, 400)
             idx = load_tx_index()
             found = next((x for x in idx if x.get("tx_id") == tx_id or x.get("nullifier") == tx_id or x.get("commitment") == tx_id), None)
             if not found:
-                return self._json({"ok": False, "error": "Transakce nenalezena."}, 404)
-            vk_h = hashlib.sha256(vk.encode()).hexdigest()
-            real_tx_id = found["tx_id"]
-            if vk_h == found.get("tx_vk_hash"):
-                tx_vk = vk
-            elif vk_h == found.get("owner_vk_hash"):
-                tx_vk = derive_tx_viewing_key(vk, real_tx_id)
-            else:
-                return self._json({"ok": False, "error": "Neplatný Viewing Key pro tuto transakci."}, 403)
-            try:
-                ct = bytes.fromhex(found["ciphertext_hex"].replace("0x", ""))
-                ks = hashlib.sha256(tx_vk.encode()).digest()
-                plain = bytes(b ^ ks[i % len(ks)] for i, b in enumerate(ct))
-                decrypted = json.loads(plain.decode("utf-8"))
-                self._json({"ok": True, "tx_id": real_tx_id, "decrypted": decrypted})
-            except Exception as ex:
-                self._json({"ok": False, "error": f"Dešifrování selhalo: {ex}"}, 400)
+                return self._json({"ok": False, "error": "Transaction not found in archive."}, 404)
+            decrypted = try_decrypt_archived_tx(found, vk)
+            if decrypted is None:
+                return self._json({"ok": False, "error": "Invalid Viewing Key or tampered ciphertext."}, 403)
+            self._json({"ok": True, "tx_id": found["tx_id"], "decrypted": decrypted})
+        elif parsed.path == "/api/wallet/rescan":
+            aid, w, st = get_active_wallet()
+            _, cfg = load_node_config()
+            res = rescan_archive_for_wallet(w, cfg)
+            if res["recovered"] > 0:
+                save_active_wallet(aid, w, st)
+                add_event(f"ARCHIVE RESCAN ({aid}): recovered {res['recovered']} TX(s) from {res['scanned']} archived entries")
+            self._json({"ok": True, **res})
         elif parsed.path == "/api/wallet/tx-viewing-key":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
@@ -2698,10 +2828,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "history": [],
             }
             st.setdefault("accounts", []).append(new_acc)
+            if source == "imported_seed":
+                _, cfg_imp = load_node_config()
+                rescan_archive_for_wallet(new_acc, cfg_imp)
             st["active_id"] = acc_id
             save_account_store(st)
-            add_event(f"WALLET ACCOUNT CREATED: {name} ({sh[:14]}…)")
-            self._json({"ok": True, "account_id": acc_id, "name": name, "shielded_address": sh, "mnemonic": mnemonic})
+            add_event(f"WALLET ACCOUNT CREATED: {name} ({sh[:14]}…, source={source}, recovered_txs={len(new_acc.get('history') or [])})")
+            self._json({"ok": True, "account_id": acc_id, "name": name, "shielded_address": sh, "mnemonic": mnemonic, "recovered_txs": len(new_acc.get("history") or [])})
         elif parsed.path == "/api/wallet/accounts/switch":
             n = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
