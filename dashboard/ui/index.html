@@ -3491,15 +3491,35 @@ function toMicro(raw){
  return n
 }
 function openHistory(t){
- const rows=[['Status',esc(activityText(t.status)||'—')],['Time',esc(stamp(t.timestamp??t.time))]]
- if(t.target)rows.push(['Destination',esc(activityText(t.target))])
- if(t.memo)rows.push(['Memo',esc(t.memo)])
- if(t.height>0)rows.push(['Block',height(t.height)])
+ const plus=['deposit','claim','unstake'].includes(t.kind)
+ const sign=plus?'+':['send','stake','withdraw_hook'].includes(t.kind)?'−':''
  const feeVal=t.fee_usdc!=null?t.fee_usdc:(['send','stake','withdraw_hook'].includes(t.kind)?(wallet?.min_fee_usdc??0.001):0)
- rows.push(['Fee',feeVal>0?money(feeVal):'0 USDC'])
+ const fromRaw=t.sender_hidden?'Anonymous (Hidden by sender)':(t.sender||(plus?'Shielded Sender':activeShielded()))
+ const toRaw=t.target?activityText(t.target):(plus?activeShielded():'—')
+ const fmtParty=v=>{
+  if(!v||v==='—')return '—'
+  if(/Anonymous/i.test(v))return '<span style="color:var(--muted)">🔒 Anonymous (Hidden)</span>'
+  if(/^0zk1[0-9a-fA-F]{16,}$/.test(v)||/^0x[0-9a-fA-F]{32,}$/.test(v))return `<div class="copy"><code title="${esc(v)}">${esc(short(v))}</code>${copyBtn(v)}</div>`
+  return `<span>${esc(v)}</span>`
+ }
+ const rows=[]
+ if(t.height>0)rows.push(['Block',height(t.height)])
+ rows.push(['Network Fee',feeVal>0?money(feeVal):'0 USDC'])
  if(t.tx_id)rows.push(['Transaction ID',`<div class="copy"><code title="${esc(t.tx_id)}">${esc(short(t.tx_id))}</code>${copyBtn(t.tx_id)}</div>`])
  panel(kinds[t.kind]||'Wallet activity',`<div class="receipt">
-  <div class="receiptAmount">${money(t.amount_usdc)}</div>
+  <div class="stack" style="gap:8px">
+   <div class="between" style="align-items:center;gap:10px">
+    <span class="tag ok">${esc(activityText(t.status)||'Confirmed')}</span>
+    <small class="muted">${esc(stamp(t.timestamp??t.time))}</small>
+   </div>
+   <div class="receiptAmount" style="${plus?'color:var(--jade)':''}">${coin}${sign}${num(t.amount_usdc,6)} <span style="font-size:.55em;font-weight:600;color:var(--muted)">USDC</span></div>
+  </div>
+  <div class="stack" style="gap:10px;padding:13px 15px;border-radius:13px;background:var(--bg)">
+   <div class="between" style="gap:12px;font-size:13px;align-items:center"><span class="muted">From</span><div style="text-align:right">${fmtParty(fromRaw)}</div></div>
+   <div style="height:1px;background:var(--line)"></div>
+   <div class="between" style="gap:12px;font-size:13px;align-items:center"><span class="muted">To</span><div style="text-align:right">${fmtParty(toRaw)}</div></div>
+  </div>
+  ${t.memo?`<div style="padding:10px 13px;border-radius:11px;background:var(--bg);font-size:13px"><small class="muted" style="display:block;margin-bottom:3px">Memo</small><span>${esc(t.memo)}</span></div>`:''}
   ${details(rows)}
   ${t.tx_id?`<div class="receiptFooter">
    <button id="scope">${icon('key')}Generate Single-TX Viewing Key</button>
@@ -4461,7 +4481,7 @@ function operation(op,preselectValId){
  else workflow(title,markup)
  const form=$('operation')
  const sendFeeMicro=Math.max(100,Math.round((wallet.min_fee_usdc||0.001)*1e6))
- if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Recipient (0zk Address or @name)','required pattern="(0zk1[a-fA-F0-9]{16,96}|@[a-zA-Z0-9_]{3,24})" title="Enter a 0zk1… address or @name (e.g. @jirka)" placeholder="0zk1… or @name (Stealth)"')}<small id="lnsResolveHint" class="muted" hidden></small>${field('memo','Encrypted Memo (optional)','maxlength="120" placeholder="Note for recipient"')}<div class="between"><small>Validator Fee</small><b>${coin}${num(sendFeeMicro/1e6,4)} USDC</b></div><button class="primary">Review Transfer</button>`
+ if(op==='send')form.innerHTML=`${amountField()}${field('recipient','Recipient (0zk Address or @name)','required pattern="(0zk1[a-fA-F0-9]{16,96}|@[a-zA-Z0-9_]{3,24})" title="Enter a 0zk1… address or @name (e.g. @jirka)" placeholder="0zk1… or @name (Stealth)"')}<small id="lnsResolveHint" class="muted" hidden></small>${field('memo','Encrypted Memo (optional)','maxlength="120" placeholder="Note for recipient"')}<label style="display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:11px;background:var(--bg);font-size:13px;cursor:pointer"><input type="checkbox" name="hide_sender"><span><strong>Anonymous Sender</strong><small class="muted" style="display:block">Hide my address from the recipient even if they decrypt this TX in Explorer.</small></span></label><div class="between"><small>Validator Fee</small><b>${coin}${num(sendFeeMicro/1e6,4)} USDC</b></div><button class="primary">Review Transfer</button>`
  const vals=wallet.validators?.length?[...wallet.validators]:[{id:'local-validator',name:'LeanChain-L3-Node',commission_pct:10,epoch_chance_pct:100,total_stake_usdc:wallet.staked_usdc||0,real_apy_pct:wallet.apy_est_pct||0}]
  if(op==='stake'){
  const positions=()=>wallet.delegations??{'local-validator':wallet.staked_usdc}
@@ -4534,8 +4554,9 @@ function operation(op,preselectValId){
  const payload={amount_usdc:amount},rows=[['Amount',money(amount)]]
  let path='wallet/'+kind
  if(op==='send'){
- Object.assign(payload,{recipient:data.recipient,memo:data.memo})
- rows.push(['Recipient',esc(data.recipient)],['Memo',esc(data.memo||'—')],['Fee',money(fee/1e6)],['Total',money((micro+fee)/1e6)])
+ const hideSender=Boolean(form.elements.hide_sender?.checked)
+ Object.assign(payload,{recipient:data.recipient,memo:data.memo,hide_sender:hideSender})
+ rows.push(['Recipient',esc(data.recipient)],['Sender Privacy',hideSender?'🔒 Anonymous (Hidden from recipient)':'Visible to recipient'],['Memo',esc(data.memo||'—')],['Fee',money(fee/1e6)],['Total',money((micro+fee)/1e6)])
  }
  if(op==='stake'){
  Object.assign(payload,{validator_id:selVal.id,validator_name:selVal.name})

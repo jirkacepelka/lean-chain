@@ -913,17 +913,19 @@ def derive_tx_viewing_key(master_vk: str, tx_id: str) -> str:
     return "txvk_" + hmac.new(master_vk.encode(), tx_id.encode(), hashlib.sha256).hexdigest()
 
 
-def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, height: int, status: str, memo: str = "", nullifier: str = "", fee_usdc: float = 0.001) -> dict:
+def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, height: int, status: str, memo: str = "", nullifier: str = "", fee_usdc: float = 0.001, hide_sender: bool = False, sender_display: str = "") -> dict:
     ts = int(time.time())
     nonce = secrets.token_hex(8)
     tx_id = "0x" + hashlib.sha256(f"{kind}:{amount_usdc}:{target}:{height}:{nonce}".encode()).hexdigest()
     cm = "0x" + hashlib.sha256(f"CM:{tx_id}".encode()).hexdigest()
     nf = nullifier if nullifier else ("0x" + hashlib.sha256(f"NF:{tx_id}".encode()).hexdigest())
+    sender_val = "Anonymous (Hidden by sender)" if hide_sender else (sender_display or w.get("shielded_address", ""))
     plain = json.dumps({
         "kind": kind,
         "amount_usdc": amount_usdc,
         "recipient": target,
-        "sender_shielded": w.get("shielded_address", ""),
+        "sender_shielded": sender_val,
+        "sender_hidden": bool(hide_sender),
         "memo": memo or f"LeanChain Black-Box ({kind})",
         "height": height,
         "status": status,
@@ -953,9 +955,12 @@ def record_blackbox_tx(w: dict, kind: str, amount_usdc: float, target: str, heig
 
     hist_entry = {
         "tx_id": tx_id,
+        "timestamp": ts,
         "time": pub_entry["time"],
         "kind": kind,
         "amount_usdc": amount_usdc,
+        "sender": sender_val,
+        "sender_hidden": bool(hide_sender),
         "target": target,
         "memo": memo,
         "height": height,
@@ -1216,7 +1221,9 @@ def credit_incoming_note(w: dict, note: dict, fallback_height: int) -> bool:
     memo = str(note.get("memo", "") or ("Incoming Stealth @Name transfer" if stealth_match else "Incoming private 0zk transfer"))[:120]
     h = int(note.get("height") or fallback_height or 0)
     label = f"Incoming Stealth ({note.get('lns_name')})" if (stealth_match and note.get("lns_name")) else "Incoming 0zk transfer"
-    record_blackbox_tx(w, "deposit", amt, label, h, "Received (Stealth)" if stealth_match else "Received (Black-Box)", memo)
+    hide_s = bool(note.get("sender_hidden"))
+    from_s = "Anonymous (Hidden by sender)" if hide_s else str(note.get("sender_display") or "Shielded Sender")
+    record_blackbox_tx(w, "deposit", amt, label, h, "Received (Stealth)" if stealth_match else "Received (Black-Box)", memo, fee_usdc=0.0, hide_sender=hide_s, sender_display=from_s)
     add_event(f"RECEIVED {'STEALTH ' if stealth_match else '0zk '}TRANSFER +{amt} USDC ({tx_id[:12]}…)")
     return True
 
@@ -3472,6 +3479,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             amt = float(body.get("amount_usdc", 0))
             rec_raw = str(body.get("recipient", "")).strip()
             memo = str(body.get("memo", "")).strip()[:120]
+            hide_sender = bool(body.get("hide_sender", False))
             _, cfg = load_node_config()
             fee = round(max(0.0001, float((cfg.get("pos") or {}).get("min_fee_usdc", 0.001))), 6)
             if amt <= 0 or not rec_raw:
@@ -3509,14 +3517,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 w["usdc_balance"] = from_micro(max(0, to_micro(w["usdc_balance"]) - to_micro(amt) - to_micro(fee)))
                 w["fee_pool_usdc"] = from_micro(to_micro(w.get("fee_pool_usdc", 0.0)) + to_micro(fee))
                 w["total_fees_collected_usdc"] = from_micro(to_micro(w.get("total_fees_collected_usdc", 0.0)) + to_micro(fee))
-                entry = record_blackbox_tx(w, "send", amt, display_target, int(kv_r.get("HEIGHT", "0")), "Confirmed (Stealth)" if stealth_eph_pub else "Confirmed (Black-Box)", memo, fee_usdc=fee)
-                append_wallet_journal(aid, entry["tx_id"], "send", 0, -(to_micro(amt) + to_micro(fee)), height=entry["height"], meta={"recipient": display_target, "fee_micro": to_micro(fee), "stealth": bool(stealth_eph_pub)})
+                entry = record_blackbox_tx(w, "send", amt, display_target, int(kv_r.get("HEIGHT", "0")), "Confirmed (Stealth)" if stealth_eph_pub else "Confirmed (Black-Box)", memo, fee_usdc=fee, hide_sender=hide_sender)
+                append_wallet_journal(aid, entry["tx_id"], "send", 0, -(to_micro(amt) + to_micro(fee)), height=entry["height"], meta={"recipient": display_target, "fee_micro": to_micro(fee), "stealth": bool(stealth_eph_pub), "hide_sender": hide_sender})
                 save_active_wallet(aid, w, st)
                 p2p_note = sign_p2p_envelope({
                     "tx_id": entry["tx_id"],
                     "recipient": rec,
                     "stealth_eph_pub": stealth_eph_pub,
                     "lns_name": lns_name_used,
+                    "sender_hidden": hide_sender,
+                    "sender_display": "" if hide_sender else w.get("shielded_address", ""),
                     "amount_usdc": round(amt, 6),
                     "memo": memo,
                     "height": entry["height"],
